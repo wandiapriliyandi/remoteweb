@@ -204,13 +204,53 @@ def file_sha256(path: str) -> str:
             h.update(chunk)
     return h.hexdigest()
 
+def _download_with_retries(
+    url: str,
+    destination: str,
+    on_progress: Optional[Callable[[int, int], None]] = None,
+    expected_sha256: str = "",
+    attempts: int = 3
+) -> bool:
+    """Unduh dari SATU sumber dengan beberapa percobaan (resume antarpercobaan) + verifikasi SHA-256."""
+    for attempt in range(1, attempts + 1):
+        ok = download_file_with_progress(url, destination, on_progress)
+        if ok and expected_sha256:
+            # Verifikasi keutuhan: file terpotong/rusak di jalan pasti berbeda hash-nya.
+            # File seperti itu DITOLAK dan dihapus - jangan sampai terpasang lalu gagal jalan.
+            try:
+                actual = file_sha256(destination)
+            except Exception:
+                actual = ""
+            if actual.lower() != expected_sha256.lower():
+                globals()["LAST_DOWNLOAD_ERROR"] = (
+                    "File update tidak utuh (SHA-256 tidak cocok) - unduhan ditolak."
+                )
+                try:
+                    os.remove(destination)
+                except Exception:
+                    pass
+                ok = False
+        if ok:
+            return True
+        _append_update_log(f"Percobaan unduh ke-{attempt} dari {url} gagal: {LAST_DOWNLOAD_ERROR}")
+        if attempt < attempts:
+            time.sleep(2)
+    return False
+
 def perform_auto_update(
     download_url: str,
     on_status: Optional[Callable[..., None]] = None,
     version: str = "",
-    expected_sha256: str = ""
+    expected_sha256: str = "",
+    github_url: str = ""
 ) -> bool:
-    """Alur lengkap: unduh file baru (maks 3 percobaan, resume antarpercobaan), verifikasi, jalankan batch runner, lalu exit."""
+    """Alur lengkap: unduh file baru, verifikasi, jalankan Updater, lalu exit.
+
+    Urutan sumber unduhan: (1) GitHub Releases langsung (bila server menyertakan
+    github_url) - cepat & stabil dari CDN; (2) fallback file dari server via LAN.
+    Isi kedua sumber sama (versi sama), jadi sisa unduhan sumber pertama bisa
+    dilanjutkan (resume) dari sumber kedua.
+    """
     target_exe = get_target_exe_path()
     temp_dir = os.environ.get("TEMP", os.path.expanduser(r"~\AppData\Local\Temp"))
     # Nama file temp memuat versi agar sisa unduhan versi lain tidak tercampur
@@ -224,31 +264,13 @@ def perform_auto_update(
         if on_status:
             on_status("downloading", percent)
 
+    sources = [u for u in (github_url, download_url) if u]
     success = False
-    for attempt in range(1, 4):
-        success = download_file_with_progress(download_url, new_exe, _progress_cb)
-        if success and expected_sha256:
-            # Verifikasi keutuhan: file terpotong/rusak di jalan pasti berbeda hash-nya.
-            # File seperti itu DITOLAK dan dihapus - jangan sampai terpasang lalu gagal jalan.
-            try:
-                actual = file_sha256(new_exe)
-            except Exception:
-                actual = ""
-            if actual.lower() != expected_sha256.lower():
-                globals()["LAST_DOWNLOAD_ERROR"] = (
-                    "File update tidak utuh (SHA-256 tidak cocok dengan milik server) - unduhan ditolak."
-                )
-                _append_update_log(f"Percobaan ke-{attempt}: {LAST_DOWNLOAD_ERROR}")
-                try:
-                    os.remove(new_exe)
-                except Exception:
-                    pass
-                success = False
-        if success:
+    for src in sources:
+        if _download_with_retries(src, new_exe, _progress_cb, expected_sha256):
+            success = True
             break
-        _append_update_log(f"Percobaan unduh ke-{attempt} gagal: {LAST_DOWNLOAD_ERROR}")
-        if attempt < 3:
-            time.sleep(2)
+        _append_update_log(f"Sumber unduhan {src} gagal total: {LAST_DOWNLOAD_ERROR}")
 
     if not success:
         _append_update_log(f"Update ke versi {version or '?'} GAGAL total: {LAST_DOWNLOAD_ERROR}")

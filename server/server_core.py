@@ -362,6 +362,11 @@ class RemoteServerEngine:
         except Exception:
             return ""
 
+    @staticmethod
+    def _github_client_url(version: str) -> str:
+        """URL unduhan ClientAgent.exe langsung dari GitHub Releases untuk sebuah versi."""
+        return f"https://github.com/wandiapriliyandi/remoteweb/releases/download/v{version}/ClientAgent.exe"
+
     def broadcast_update(self, version: str = APP_VERSION, changelog: str = "") -> int:
         """Kirim perintah pembaruan versi ke SEMUA client yang online."""
         local_ip = self.get_local_ip()
@@ -370,6 +375,7 @@ class RemoteServerEngine:
         payload = {
             "version": version,
             "download_url": download_url,
+            "github_url": self._github_client_url(version),
             "changelog": changelog or f"Pembaruan fitur versi {version}",
             "sha256": self._client_exe_sha256()
         }
@@ -390,6 +396,7 @@ class RemoteServerEngine:
         payload = {
             "version": version,
             "download_url": download_url,
+            "github_url": self._github_client_url(version),
             "changelog": changelog or f"Pembaruan fitur versi {version}",
             "sha256": self._client_exe_sha256()
         }

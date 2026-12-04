@@ -207,14 +207,16 @@ class ClientEngine:
                             download_url = payload.get("download_url", "")
                             changelog = payload.get("changelog", "")
                             expected_sha256 = payload.get("sha256", "")
+                            github_url = payload.get("github_url", "")
                             self.log(f"🔔 Server menawarkan update versi v{target_ver}: {changelog}")
 
                             if not self._is_updating and is_newer_version(target_ver, APP_VERSION):
                                 self._is_updating = True
-                                self.log(f"🚀 Memulai unduhan otomatis v{target_ver} dari Server...")
+                                sumber = "GitHub (perintah server)" if github_url else "Server (LAN)"
+                                self.log(f"🚀 Memulai unduhan otomatis v{target_ver} dari {sumber}...")
                                 threading.Thread(
                                     target=self._execute_auto_update,
-                                    args=(download_url, target_ver, expected_sha256),
+                                    args=(download_url, target_ver, expected_sha256, github_url),
                                     daemon=True
                                 ).start()
                             else:
@@ -265,7 +267,7 @@ class ClientEngine:
             msg = create_message(TYPE_CLEANUP_RESULT, {"client_id": self.client_id, **res})
             asyncio.run_coroutine_threadsafe(self._ws.send(msg), self._loop)
 
-    def _execute_auto_update(self, download_url: str, target_ver: str, expected_sha256: str = ""):
+    def _execute_auto_update(self, download_url: str, target_ver: str, expected_sha256: str = "", github_url: str = ""):
         """Menjalankan proses auto-update di thread terpisah dan melaporkan progres ke Server."""
         def _on_status(status: str, percent: int, detail: str = ""):
             if status == "downloading":
@@ -287,7 +289,7 @@ class ClientEngine:
                 })
                 asyncio.run_coroutine_threadsafe(self._ws.send(msg), self._loop)
 
-        perform_auto_update(download_url, _on_status, version=target_ver, expected_sha256=expected_sha256)
+        perform_auto_update(download_url, _on_status, version=target_ver, expected_sha256=expected_sha256, github_url=github_url)
 
     def _handle_power_action(self, action: str, delay: int = 5, reason: str = ""):
         """Mengeksekusi perintah shutdown, restart, atau cancel pada PC Client."""

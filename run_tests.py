@@ -466,6 +466,85 @@ class TestCleanupLeftoverFolders(unittest.TestCase):
         self.assertEqual(msg2["type"], TYPE_CLEANUP_CLIENT)
 
 
+class TestClientUpdateFromGitHub(unittest.TestCase):
+    """Fitur v1.8.14: client mengunduh update langsung dari GitHub (perintah dari server), LAN jadi cadangan."""
+
+    def setUp(self):
+        import http.server
+        from server.server_core import RemoteServerEngine, UpdateHTTPHandler
+        self._engine_cls = RemoteServerEngine
+        self._orig_find = RemoteServerEngine.find_client_exe_path
+        self.tmp = tempfile.mkdtemp()
+        self.dummy = os.path.join(self.tmp, "ClientAgent.exe")
+        self.content = b"MZ" + os.urandom(2 * 1024 * 1024)
+        with open(self.dummy, "wb") as f:
+            f.write(self.content)
+        RemoteServerEngine.find_client_exe_path = staticmethod(lambda: self.dummy)
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), UpdateHTTPHandler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        try:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+        except Exception:
+            pass
+        self._engine_cls.find_client_exe_path = self._orig_find
+
+    def test_download_with_retries_ok_and_hash_guard(self):
+        import hashlib
+        from client.updater import _download_with_retries
+        url = f"http://127.0.0.1:{self.port}/ClientAgent.exe"
+        dest = os.path.join(self.tmp, "dl.exe")
+        digest = hashlib.sha256(self.content).hexdigest()
+        self.assertTrue(_download_with_retries(url, dest, expected_sha256=digest, attempts=1))
+        dest2 = os.path.join(self.tmp, "dl2.exe")
+        self.assertFalse(_download_with_retries(url, dest2, expected_sha256="0" * 64, attempts=1))
+
+    def test_perform_auto_update_tries_github_first_then_lan(self):
+        import client.updater as upd
+        urutan = []
+        orig_download = upd._download_with_retries
+        orig_batch = upd.run_detached_updater_batch
+        old_temp = os.environ.get("TEMP")
+        os.environ["TEMP"] = self.tmp
+        try:
+            def fake_download(url, destination, on_progress=None, expected_sha256="", attempts=3):
+                urutan.append(url)
+                return "lan" in url  # GitHub gagal, LAN berhasil
+            upd._download_with_retries = fake_download
+            upd.run_detached_updater_batch = lambda *a, **k: False  # cegah os._exit; jalur unduhan saja yang diuji
+            ok = upd.perform_auto_update(
+                "http://lan/ClientAgent.exe",
+                version="uji",
+                github_url="http://github/ClientAgent.exe"
+            )
+        finally:
+            upd._download_with_retries = orig_download
+            upd.run_detached_updater_batch = orig_batch
+            if old_temp is None:
+                os.environ.pop("TEMP", None)
+            else:
+                os.environ["TEMP"] = old_temp
+        self.assertEqual(urutan, ["http://github/ClientAgent.exe", "http://lan/ClientAgent.exe"])
+        self.assertFalse(ok)  # False hanya karena batch runner sengaja dibuat gagal
+
+    def test_server_payload_includes_github_url(self):
+        from server.server_core import RemoteServerEngine
+        from shared.protocol import parse_message
+        engine = RemoteServerEngine(port=18791)
+        terkirim = []
+        engine._broadcast = lambda msg: terkirim.append(msg)
+        engine.broadcast_update("1.8.14")
+        self.assertTrue(terkirim)
+        payload = parse_message(terkirim[0])["payload"]
+        self.assertTrue(payload["github_url"].endswith("/v1.8.14/ClientAgent.exe"))
+        self.assertIn("download_url", payload)
+        self.assertIn("sha256", payload)
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
