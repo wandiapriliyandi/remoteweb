@@ -234,6 +234,61 @@ class TestUpdateDownloadResume(unittest.TestCase):
             self.assertEqual(f.read(), self.content)
 
 
+class TestNotifyClientsChanged(unittest.TestCase):
+    """Regresi bug v1.6.11: _notify_clients_changed dulu memanggil dirinya sendiri (rekursi)
+    sehingga callback GUI tidak pernah terpanggil dan daftar client di server selalu tampil 0."""
+
+    def test_callback_gui_benar_benar_terpanggil(self):
+        from server.server_core import RemoteServerEngine
+        engine = RemoteServerEngine(port=18771)
+        panggilan = []
+        engine.on_clients_changed = lambda: panggilan.append(1)
+        engine._notify_clients_changed()
+        self.assertEqual(len(panggilan), 1)
+
+
+class TestOldVersionClientConnects(unittest.TestCase):
+    """Client versi lama (beda versi dengan server) harus tetap bisa terhubung & terdaftar."""
+
+    def test_register_client_versi_lama_dan_baru(self):
+        import time as _time
+        from websockets.sync.client import connect as ws_connect
+        from server.server_core import RemoteServerEngine
+        from shared.protocol import create_message, TYPE_REGISTER
+
+        engine = RemoteServerEngine(port=18772)
+        berubah = []
+        engine.on_clients_changed = lambda: berubah.append(1)
+        engine.start("127.0.0.1")
+        try:
+            # Tunggu server siap menerima koneksi (event loop berjalan di thread lain)
+            ws = None
+            for _ in range(100):
+                try:
+                    ws = ws_connect("ws://127.0.0.1:18772", open_timeout=2)
+                    break
+                except Exception:
+                    _time.sleep(0.1)
+            self.assertIsNotNone(ws, "Server tidak siap menerima koneksi")
+            # Client versi sangat lama: payload minimal gaya lama
+            with ws:
+                ws.send(create_message(TYPE_REGISTER, {
+                    "client_id": "client-lama-001",
+                    "hostname": "PC-LAMA",
+                    "version": "1.0.0"
+                }))
+                for _ in range(50):
+                    if "client-lama-001" in engine.clients:
+                        break
+                    _time.sleep(0.1)
+                # Asertasi dilakukan SELAGI koneksi masih terbuka (client dihapus saat putus)
+                self.assertIn("client-lama-001", engine.clients)
+                self.assertEqual(engine.clients["client-lama-001"].version, "1.0.0")
+                self.assertGreaterEqual(len(berubah), 1)
+        finally:
+            engine.is_running = False
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])

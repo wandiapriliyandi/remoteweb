@@ -143,7 +143,7 @@ class RemoteServerEngine:
         """Pemberitahuan perubahan daftar client dengan penanganan error aman."""
         if self.on_clients_changed:
             try:
-                self._notify_clients_changed()
+                self.on_clients_changed()
             except Exception as e:
                 print(f"[CLIENTS_CHANGED ERROR] {e}")
 
