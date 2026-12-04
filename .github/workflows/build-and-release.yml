@@ -49,6 +49,12 @@ jobs:
       - name: Build Setup_RemoteMonitor.exe
         run: pyinstaller Setup_RemoteMonitor.spec
 
+      - name: Build Setup_Client.exe
+        run: pyinstaller Setup_Client.spec
+
+      - name: Build Setup_Server.exe
+        run: pyinstaller Setup_Server.spec
+
       - name: Create Versioned Copies
         shell: pwsh
         run: |
@@ -68,6 +74,8 @@ jobs:
             dist/Setup_RemoteMonitor_${{ github.ref_name }}.exe
             dist/ServerAdmin_${{ github.ref_name }}.exe
             dist/ClientAgent_${{ github.ref_name }}.exe
+            dist/Setup_Client_v*.exe
+            dist/Setup_Server_v*.exe
             dist/Setup_RemoteMonitor.exe
             dist/ServerAdmin.exe
             dist/ClientAgent.exe
