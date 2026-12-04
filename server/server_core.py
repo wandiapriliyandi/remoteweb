@@ -1,5 +1,6 @@
 """WebSocket Server Engine untuk PC Server Admin dengan Layanan Auto-Update Lokal."""
 import asyncio
+import hashlib
 import http.server
 import json
 import os
@@ -324,15 +325,41 @@ class RemoteServerEngine:
         self._broadcast(msg)
         self.log(f"Mengirim aturan pemblokiran ({len(rules)} kata kunci) ke {len(self.clients)} client.")
 
+    def _client_exe_sha256(self) -> str:
+        """SHA-256 file ClientAgent.exe yang akan disajikan ke client (di-cache per path+ukuran+mtime).
+
+        Client memeriksa hash ini sesudah mengunduh: file yang terpotong/rusak di jalan
+        pasti ketahuan dan ditolak, tidak jadi terpasang.
+        """
+        try:
+            exe_path = self.find_client_exe_path()
+            if not exe_path or not os.path.exists(exe_path):
+                return ""
+            stat = os.stat(exe_path)
+            cache_key = (exe_path, stat.st_size, int(stat.st_mtime))
+            cached = getattr(self, "_sha_cache", None)
+            if cached and cached[0] == cache_key:
+                return cached[1]
+            h = hashlib.sha256()
+            with open(exe_path, "rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    h.update(chunk)
+            digest = h.hexdigest()
+            self._sha_cache = (cache_key, digest)
+            return digest
+        except Exception:
+            return ""
+
     def broadcast_update(self, version: str = APP_VERSION, changelog: str = "") -> int:
         """Kirim perintah pembaruan versi ke SEMUA client yang online."""
         local_ip = self.get_local_ip()
         download_url = f"http://{local_ip}:{self.http_port}/ClientAgent.exe"
-        
+
         payload = {
             "version": version,
             "download_url": download_url,
-            "changelog": changelog or f"Pembaruan fitur versi {version}"
+            "changelog": changelog or f"Pembaruan fitur versi {version}",
+            "sha256": self._client_exe_sha256()
         }
         msg = create_message(TYPE_UPDATE_AVAILABLE, payload)
         self._broadcast(msg)
@@ -351,7 +378,8 @@ class RemoteServerEngine:
         payload = {
             "version": version,
             "download_url": download_url,
-            "changelog": changelog or f"Pembaruan fitur versi {version}"
+            "changelog": changelog or f"Pembaruan fitur versi {version}",
+            "sha256": self._client_exe_sha256()
         }
         msg = create_message(TYPE_UPDATE_AVAILABLE, payload)
         self._send_to_ws(session.websocket, msg)

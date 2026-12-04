@@ -289,6 +289,67 @@ class TestOldVersionClientConnects(unittest.TestCase):
             engine.is_running = False
 
 
+class TestUpdateHashVerification(unittest.TestCase):
+    """Update dengan SHA-256 tidak cocok harus DITOLAK (file terpotong tidak boleh terpasang)."""
+
+    def setUp(self):
+        import http.server
+        from server.server_core import RemoteServerEngine, UpdateHTTPHandler
+        self._engine_cls = RemoteServerEngine
+        self._orig_find = RemoteServerEngine.find_client_exe_path
+        self.tmp = tempfile.mkdtemp()
+        self.dummy = os.path.join(self.tmp, "ClientAgent.exe")
+        self.content = b"MZ" + os.urandom(2 * 1024 * 1024)
+        with open(self.dummy, "wb") as f:
+            f.write(self.content)
+        RemoteServerEngine.find_client_exe_path = staticmethod(lambda: self.dummy)
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), UpdateHTTPHandler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        try:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+        except Exception:
+            pass
+        self._engine_cls.find_client_exe_path = self._orig_find
+
+    def test_file_sha256_matches_hashlib(self):
+        import hashlib
+        from client.updater import file_sha256
+        self.assertEqual(file_sha256(self.dummy), hashlib.sha256(self.content).hexdigest())
+
+    def test_server_computes_matching_sha256(self):
+        import hashlib
+        from server.server_core import RemoteServerEngine
+        engine = RemoteServerEngine(port=18781)
+        self.assertEqual(engine._client_exe_sha256(), hashlib.sha256(self.content).hexdigest())
+
+    def test_perform_auto_update_rejects_wrong_hash(self):
+        from client.updater import perform_auto_update
+        # Di Windows variabel TEMP selalu ada; di lingkungan uji Linux perlu diset manual
+        old_temp = os.environ.get("TEMP")
+        os.environ["TEMP"] = self.tmp
+        try:
+            statuses = []
+            ok = perform_auto_update(
+                f"http://127.0.0.1:{self.port}/ClientAgent.exe",
+                on_status=lambda status, percent, detail="": statuses.append((status, detail)),
+                version="uji",
+                expected_sha256="0" * 64
+            )
+        finally:
+            if old_temp is None:
+                os.environ.pop("TEMP", None)
+            else:
+                os.environ["TEMP"] = old_temp
+        self.assertFalse(ok)
+        gagal = [d for s, d in statuses if s == "failed"]
+        self.assertTrue(gagal and "SHA-256" in gagal[0])
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])

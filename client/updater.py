@@ -158,10 +158,20 @@ def run_detached_updater_batch(new_exe_path: str, target_exe_path: str) -> bool:
         print(f"[UPDATER] Gagal menjalankan Updater.exe: {e}")
         return False
 
+def file_sha256(path: str) -> str:
+    """Hitung SHA-256 sebuah file (untuk verifikasi keutuhan hasil unduhan)."""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
 def perform_auto_update(
     download_url: str,
     on_status: Optional[Callable[..., None]] = None,
-    version: str = ""
+    version: str = "",
+    expected_sha256: str = ""
 ) -> bool:
     """Alur lengkap: unduh file baru (maks 3 percobaan, resume antarpercobaan), verifikasi, jalankan batch runner, lalu exit."""
     target_exe = get_target_exe_path()
@@ -180,6 +190,23 @@ def perform_auto_update(
     success = False
     for attempt in range(1, 4):
         success = download_file_with_progress(download_url, new_exe, _progress_cb)
+        if success and expected_sha256:
+            # Verifikasi keutuhan: file terpotong/rusak di jalan pasti berbeda hash-nya.
+            # File seperti itu DITOLAK dan dihapus - jangan sampai terpasang lalu gagal jalan.
+            try:
+                actual = file_sha256(new_exe)
+            except Exception:
+                actual = ""
+            if actual.lower() != expected_sha256.lower():
+                globals()["LAST_DOWNLOAD_ERROR"] = (
+                    "File update tidak utuh (SHA-256 tidak cocok dengan milik server) - unduhan ditolak."
+                )
+                _append_update_log(f"Percobaan ke-{attempt}: {LAST_DOWNLOAD_ERROR}")
+                try:
+                    os.remove(new_exe)
+                except Exception:
+                    pass
+                success = False
         if success:
             break
         _append_update_log(f"Percobaan unduh ke-{attempt} gagal: {LAST_DOWNLOAD_ERROR}")
