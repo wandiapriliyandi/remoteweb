@@ -299,6 +299,84 @@ class ClientApp(ctk.CTk):
         )
         btn_minimize.pack(side="right")
 
+        # Tombol Cek Update manual (seperti di aplikasi server): periksa & pasang versi terbaru dari GitHub
+        self.btn_check_update = ctk.CTkButton(
+            bottom_frame,
+            text="🔄 Cek Update",
+            fg_color="#0f766e",
+            hover_color="#115e59",
+            command=self._check_update_action
+        )
+        self.btn_check_update.pack(side="left")
+
+        self.lbl_update_status = ctk.CTkLabel(
+            bottom_frame,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color="#94a3b8"
+        )
+        self.lbl_update_status.pack(side="left", padx=10)
+
+    def _check_update_action(self):
+        """Tombol Cek Update: periksa versi terbaru di GitHub (seperti di aplikasi server)."""
+        self.btn_check_update.configure(state="disabled")
+        self.lbl_update_status.configure(text="Memeriksa update...")
+        threading.Thread(target=self._check_update_worker, daemon=True).start()
+
+    def _check_update_worker(self):
+        from client.updater import check_latest_client_release
+        info = check_latest_client_release()
+
+        def _finish_check():
+            self.btn_check_update.configure(state="normal")
+            if info.get("error"):
+                self.lbl_update_status.configure(text="Pemeriksaan gagal.")
+                self._append_log(f"🔄 Cek update manual gagal: {info['error']}")
+                messagebox.showwarning("Cek Update", f"Tidak bisa memeriksa update.\n{info['error']}")
+                return
+            latest = info.get("latest_version", APP_VERSION)
+            if not info.get("has_update"):
+                self.lbl_update_status.configure(text=f"Sudah versi terbaru (v{APP_VERSION}).")
+                messagebox.showinfo("Cek Update", f"Aplikasi client sudah pada versi terbaru (v{APP_VERSION}).")
+                return
+            self.lbl_update_status.configure(text=f"Versi baru tersedia: v{latest}")
+            if messagebox.askyesno(
+                "Update Tersedia",
+                f"Versi terbaru v{latest} tersedia (saat ini v{APP_VERSION}).\n\n"
+                "Unduh & pasang sekarang? Aplikasi akan restart otomatis sesudah update."
+            ):
+                self.btn_check_update.configure(state="disabled")
+                self._append_log(f"🔄 Memasang update manual ke v{latest} dari GitHub...")
+                threading.Thread(target=self._manual_update_worker, args=(info,), daemon=True).start()
+
+        self.after(0, _finish_check)
+
+    def _manual_update_worker(self, info):
+        from client.updater import perform_auto_update
+
+        def _on_status(status, percent, detail=""):
+            def _ui():
+                if status == "downloading":
+                    self.lbl_update_status.configure(text=f"Mengunduh update: {percent}%")
+                elif status == "installing":
+                    self.lbl_update_status.configure(text="Memasang & restart...")
+                elif status == "failed":
+                    self.lbl_update_status.configure(text="Update gagal.")
+                    self.btn_check_update.configure(state="normal")
+                    messagebox.showerror(
+                        "Update Gagal",
+                        f"Update ke v{info.get('latest_version')} gagal.\n"
+                        f"{detail or 'Periksa koneksi internet lalu coba lagi.'}"
+                    )
+            self.after(0, _ui)
+
+        perform_auto_update(
+            info.get("download_url", ""),
+            _on_status,
+            version=info.get("latest_version", ""),
+            expected_sha256=info.get("sha256", "")
+        )
+
     def _setup_tray(self):
         """Menyiapkan ikon System Tray di Windows taskbar (pojok kanan bawah dekat jam)."""
         image = create_tray_icon_image()

@@ -576,6 +576,30 @@ class TestClientSearchFilter(unittest.TestCase):
         self.assertEqual(len(filter_clients_by_query(self._clients(), "10.99.99")), 0)
 
 
+class TestClientCheckUpdate(unittest.TestCase):
+    """Fitur v1.10.14: tombol Cek Update di aplikasi client (periksa rilis terbaru di GitHub)."""
+
+    def test_parse_latest_tag(self):
+        from client.updater import _parse_latest_tag
+        self.assertEqual(
+            _parse_latest_tag("https://github.com/wandiapriliyandi/remoteweb/releases/tag/v1.10.14"),
+            "1.10.14"
+        )
+
+    def test_client_download_url(self):
+        from client.updater import client_download_url
+        self.assertTrue(client_download_url("1.10.14").endswith("/v1.10.14/ClientAgent.exe"))
+
+    def test_parse_client_digest(self):
+        from client.updater import _parse_client_digest
+        data = {"assets": [
+            {"name": "ServerAdmin.exe", "digest": "sha256:AAAA"},
+            {"name": "ClientAgent.exe", "digest": "sha256:BBcc11"},
+        ]}
+        self.assertEqual(_parse_client_digest(data), "bbcc11")
+        self.assertEqual(_parse_client_digest({"assets": []}), "")
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])

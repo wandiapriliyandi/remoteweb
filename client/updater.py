@@ -195,6 +195,65 @@ def cleanup_leftover_folders(temp_dir: str = None, current_mei: str = None) -> d
 
     return result
 
+GITHUB_REPO = "wandiapriliyandi/remoteweb"
+
+def client_download_url(version: str) -> str:
+    """URL unduhan ClientAgent.exe sebuah versi dari GitHub Releases."""
+    return f"https://github.com/{GITHUB_REPO}/releases/download/v{version}/ClientAgent.exe"
+
+def _parse_latest_tag(final_url: str) -> str:
+    """Ambil nomor versi dari URL akhir redirect github.com/<repo>/releases/latest."""
+    return (final_url or "").rstrip("/").split("/")[-1].lstrip("v").strip()
+
+def _parse_client_digest(data: dict) -> str:
+    """Ambil hash SHA-256 resmi aset ClientAgent.exe dari data rilis GitHub API (field 'digest')."""
+    for asset in (data or {}).get("assets", []) or []:
+        if (asset.get("name") or "").lower() == "clientagent.exe":
+            digest = (asset.get("digest") or "").strip()
+            if digest.startswith("sha256:"):
+                return digest.split(":", 1)[1].lower()
+    return ""
+
+def check_latest_client_release() -> dict:
+    """Periksa rilis client terbaru di GitHub (untuk tombol Cek Update di aplikasi client, seperti di server).
+
+    Mengembalikan dict: has_update, latest_version, download_url, sha256, error.
+    """
+    import json
+    from shared.protocol import APP_VERSION, is_newer_version
+
+    result = {"has_update": False, "latest_version": APP_VERSION, "download_url": "", "sha256": "", "error": None}
+    try:
+        req = urllib.request.Request(
+            f"https://github.com/{GITHUB_REPO}/releases/latest",
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+        )
+        with urllib.request.urlopen(req, timeout=10) as response:
+            tag = _parse_latest_tag(response.geturl())
+        if not tag:
+            result["error"] = "Tidak bisa membaca versi terbaru dari GitHub."
+            return result
+        result["latest_version"] = tag
+        result["download_url"] = client_download_url(tag)
+        result["has_update"] = is_newer_version(tag, APP_VERSION)
+
+        # Hash resmi untuk verifikasi unduhan (best-effort; kosong = verifikasi dilewati)
+        try:
+            req2 = urllib.request.Request(
+                f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/v{tag}",
+                headers={
+                    "User-Agent": "RemoteWebMonitor-Client-Updater/1.0",
+                    "Accept": "application/vnd.github.v3+json"
+                }
+            )
+            with urllib.request.urlopen(req2, timeout=10) as response:
+                result["sha256"] = _parse_client_digest(json.loads(response.read().decode("utf-8")))
+        except Exception:
+            pass
+    except Exception as e:
+        result["error"] = f"Gagal memeriksa update: {e}"
+    return result
+
 def file_sha256(path: str) -> str:
     """Hitung SHA-256 sebuah file (untuk verifikasi keutuhan hasil unduhan)."""
     import hashlib
