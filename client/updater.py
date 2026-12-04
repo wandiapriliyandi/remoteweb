@@ -287,6 +287,26 @@ def check_latest_client_release() -> dict:
         result["error"] = f"Gagal memeriksa update: {e}"
     return result
 
+def fetch_client_digest(version: str) -> str:
+    """Hash SHA-256 resmi ClientAgent.exe sebuah versi, diambil SENDIRI dari GitHub API.
+
+    Ini cara yang sama seperti update server: aplikasi mengambil hash resmi langsung
+    dari GitHub untuk versinya, bukan percaya begitu saja pada hash kiriman server.
+    """
+    import json
+    try:
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/v{version}",
+            headers={
+                "User-Agent": "RemoteWebMonitor-Client-Updater/1.0",
+                "Accept": "application/vnd.github.v3+json"
+            }
+        )
+        with urllib.request.urlopen(req, timeout=10) as response:
+            return _parse_client_digest(json.loads(response.read().decode("utf-8")))
+    except Exception:
+        return ""
+
 def file_sha256(path: str) -> str:
     """Hitung SHA-256 sebuah file (untuk verifikasi keutuhan hasil unduhan)."""
     import hashlib
@@ -388,6 +408,13 @@ def perform_auto_update(
         if on_status:
             on_status("downloading", percent)
 
+    # Samakan dengan cara update server: bila file diambil dari GitHub, hash resmi
+    # diambil sendiri dari GitHub API untuk versi tujuan (bukan hanya percaya kiriman server).
+    if github_url and version:
+        official_sha = fetch_client_digest(version)
+        if official_sha:
+            expected_sha256 = official_sha
+
     sources = [u for u in (github_url, download_url) if u]
     success = False
     for src in sources:
@@ -395,6 +422,14 @@ def perform_auto_update(
             success = True
             break
         _append_update_log(f"Sumber unduhan {src} gagal total: {LAST_DOWNLOAD_ERROR}")
+        # JANGAN campur sisa unduhan antar sumber: isi file dari GitHub & dari server LAN
+        # bisa berbeda (file server basi) - melanjutkan (resume) silang sumber merusak file
+        # dan membuat verifikasi gagal. Sumber berikutnya selalu mulai dari bersih.
+        try:
+            if os.path.exists(new_exe):
+                os.remove(new_exe)
+        except Exception:
+            pass
 
     if not success:
         _append_update_log(f"Update ke versi {version or '?'} GAGAL total: {LAST_DOWNLOAD_ERROR}")

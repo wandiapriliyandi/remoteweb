@@ -727,6 +727,53 @@ class TestUpdateLoopFix(unittest.TestCase):
                     os.environ["LOCALAPPDATA"] = orig_env
 
 
+class TestClientUpdateServerWay(unittest.TestCase):
+    """v1.10.16: update client disamakan dengan cara server agar tidak failed."""
+
+    def test_fetch_client_digest(self):
+        import io, json as _json
+        from unittest import mock
+        import client.updater as cu
+
+        payload = _json.dumps({"assets": [
+            {"name": "ClientAgent.exe", "digest": "sha256:DEADbeef"}
+        ]}).encode("utf-8")
+
+        class _Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return payload
+
+        with mock.patch.object(cu.urllib.request, "urlopen", return_value=_Resp()):
+            self.assertEqual(cu.fetch_client_digest("1.10.16"), "deadbeef")
+        with mock.patch.object(cu.urllib.request, "urlopen", side_effect=OSError("offline")):
+            self.assertEqual(cu.fetch_client_digest("1.10.16"), "")
+
+    def test_no_cross_source_resume_mixing(self):
+        # Sumber pertama gagal & meninggalkan file sisa; sumber kedua WAJIB mulai bersih.
+        from unittest import mock
+        import client.updater as cu
+        with tempfile.TemporaryDirectory() as td:
+            seen = {}
+
+            def fake_download(url, dest, cb, sha=""):
+                seen.setdefault("exists_at_start", []).append(os.path.exists(dest))
+                with open(dest, "wb") as f:
+                    f.write(b"PARTIAL")
+                return False
+
+            with mock.patch.dict(os.environ, {"TEMP": td}), \
+                 mock.patch.object(cu, "_download_with_retries", side_effect=fake_download), \
+                 mock.patch.object(cu, "fetch_client_digest", return_value=""):
+                ok = cu.perform_auto_update(
+                    "http://server/ClientAgent.exe", None,
+                    version="1.10.16", expected_sha256="x",
+                    github_url="https://github/ClientAgent.exe"
+                )
+            self.assertFalse(ok)
+            self.assertEqual(seen["exists_at_start"], [False, False])
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
