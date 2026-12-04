@@ -180,10 +180,11 @@ class ClientApp(ctk.CTk):
         )
         self.lbl_status.pack(anchor="e")
 
+        # Sama seperti header server: titik hijau + IP PC ini + versi aplikasi
         self.lbl_my_ip = ctk.CTkLabel(
             right_box,
-            text=f"🖥️ IP PC Ini: {self.engine.get_local_ip()}",
-            font=ctk.CTkFont(size=12, weight="bold"),
+            text=f"🟢 {self.engine.get_local_ip()} (v{APP_VERSION})",
+            font=ctk.CTkFont(size=13, weight="bold"),
             text_color="#4ade80"
         )
         self.lbl_my_ip.pack(anchor="e")
@@ -399,7 +400,7 @@ class ClientApp(ctk.CTk):
     def _refresh_my_ip(self):
         """Perbarui label alamat IP PC ini, lalu jadwalkan penyegaran berikutnya."""
         try:
-            self.lbl_my_ip.configure(text=f"🖥️ IP PC Ini: {self.engine.get_local_ip()}")
+            self.lbl_my_ip.configure(text=f"🟢 {self.engine.get_local_ip()} (v{APP_VERSION})")
         except Exception:
             pass
         self.after(30000, self._refresh_my_ip)
