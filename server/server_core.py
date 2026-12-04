@@ -23,6 +23,8 @@ from shared.protocol import (
     TYPE_UPDATE_AVAILABLE,
     TYPE_UPDATE_PROGRESS,
     TYPE_POWER_ACTION,
+    TYPE_CLEANUP_CLIENT,
+    TYPE_CLEANUP_RESULT,
     create_message,
     parse_message
 )
@@ -301,6 +303,16 @@ class RemoteServerEngine:
                         if self.on_clients_changed:
                             self._notify_clients_changed()
 
+                elif mtype == TYPE_CLEANUP_RESULT:
+                    if client_session:
+                        client_session.last_seen = time.time()
+                        gagal = payload.get("mei_failed", 0)
+                        suffix = f", {gagal} folder gagal (sedang dipakai)" if gagal else ""
+                        self.log(
+                            f"🧹 [BERSIH] {client_session.hostname}: {payload.get('mei_deleted', 0)} folder _MEI + "
+                            f"{payload.get('files_deleted', 0)} file sisa update terhapus{suffix}."
+                        )
+
                 elif mtype == TYPE_PING:
                     await websocket.send(create_message(TYPE_PONG))
 
@@ -385,6 +397,24 @@ class RemoteServerEngine:
         self._send_to_ws(session.websocket, msg)
         self.log(f"🚀 Mengirim instruksi update v{version} ke {session.hostname}.")
         return True
+
+    def send_cleanup_to_client(self, client_id: str) -> bool:
+        """Perintah ke SATU client: hapus folder sisa _MEI & file unduhan update sisa di Temp PC itu."""
+        session = self.clients.get(client_id)
+        if not session:
+            return False
+        msg = create_message(TYPE_CLEANUP_CLIENT, {})
+        self._send_to_ws(session.websocket, msg)
+        self.log(f"🧹 Perintah pembersihan folder sisa dikirim ke {session.hostname}.")
+        return True
+
+    def broadcast_cleanup(self) -> int:
+        """Perintah pembersihan folder sisa ke SEMUA client yang online."""
+        count = 0
+        for cid in list(self.clients.keys()):
+            if self.send_cleanup_to_client(cid):
+                count += 1
+        return count
 
     def send_force_close_to_client(self, client_id: str, mode: str = "tab"):
         """Kirim perintah paksa tutup tab atau jendela browser ke SATU client."""

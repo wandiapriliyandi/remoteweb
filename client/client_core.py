@@ -19,6 +19,8 @@ from shared.protocol import (
     TYPE_UPDATE_AVAILABLE,
     TYPE_UPDATE_PROGRESS,
     TYPE_POWER_ACTION,
+    TYPE_CLEANUP_CLIENT,
+    TYPE_CLEANUP_RESULT,
     create_message,
     parse_message,
     is_newer_version
@@ -218,6 +220,10 @@ class ClientEngine:
                             else:
                                 self.log(f"Aplikasi sudah pada versi terbaru (v{APP_VERSION}).")
 
+                        elif mtype == TYPE_CLEANUP_CLIENT:
+                            self.log("🧹 Server meminta pembersihan folder sisa (_MEI & file update temp)...")
+                            threading.Thread(target=self._execute_cleanup, daemon=True).start()
+
                         elif mtype == TYPE_POWER_ACTION:
                             action = payload.get("action", "").lower()
                             delay = int(payload.get("delay", 5))
@@ -242,6 +248,22 @@ class ClientEngine:
 
             # Jeda sebelum mencoba reconnect
             time.sleep(3)
+
+    def _execute_cleanup(self):
+        """Membersihkan folder sisa _MEI & file unduhan update di Temp, lalu lapor hasilnya ke server."""
+        from client.updater import cleanup_leftover_folders
+        try:
+            res = cleanup_leftover_folders()
+        except Exception as e:
+            res = {"mei_deleted": 0, "mei_failed": 0, "files_deleted": 0, "error": str(e)}
+        self.log(
+            f"🧹 Pembersihan selesai: {res.get('mei_deleted', 0)} folder _MEI + "
+            f"{res.get('files_deleted', 0)} file sisa terhapus"
+            + (f", {res.get('mei_failed', 0)} folder gagal (sedang dipakai)." if res.get("mei_failed") else ".")
+        )
+        if self.is_connected and self._ws and self._loop:
+            msg = create_message(TYPE_CLEANUP_RESULT, {"client_id": self.client_id, **res})
+            asyncio.run_coroutine_threadsafe(self._ws.send(msg), self._loop)
 
     def _execute_auto_update(self, download_url: str, target_ver: str, expected_sha256: str = ""):
         """Menjalankan proses auto-update di thread terpisah dan melaporkan progres ke Server."""

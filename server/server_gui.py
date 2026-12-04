@@ -254,6 +254,17 @@ class ServerApp(ctk.CTk):
         )
         self.btn_update_all.pack(side="right", padx=(0, 6))
 
+        self.btn_cleanup_all = ctk.CTkButton(
+            right_top,
+            text="🧹 Bersihkan Folder Sisa Semua Client",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            fg_color="#0f766e",
+            hover_color="#115e59",
+            height=32,
+            command=self._cleanup_all_clients_action
+        )
+        self.btn_cleanup_all.pack(side="right", padx=(0, 6))
+
         # Daftar Client Scrollable (Live Cards)
         self.scroll_clients = ctk.CTkScrollableFrame(tab_live, label_text="Aktivitas Browser Real-time")
         self.scroll_clients.pack(fill="both", expand=True, padx=4, pady=4)
@@ -486,6 +497,32 @@ class ServerApp(ctk.CTk):
         ):
             count = self.engine.broadcast_update(version)
             self._append_log(f"🚀 Memulai siaran pembaruan v{version} ke {count} PC Client.")
+
+    def _cleanup_single_client_action(self, client_id: str):
+        """Kirim perintah hapus folder sisa (_MEI & file update temp) ke satu PC client."""
+        session = self.engine.clients.get(client_id)
+        if not session:
+            return
+        if messagebox.askyesno(
+            "Konfirmasi Pembersihan",
+            f"Hapus folder sisa (_MEI) dan file unduhan update sisa di folder Temp PC '{session.hostname}'?\n\n"
+            "Folder milik aplikasi yang sedang berjalan tidak akan disentuh."
+        ):
+            self.engine.send_cleanup_to_client(client_id)
+
+    def _cleanup_all_clients_action(self):
+        """Kirim perintah hapus folder sisa ke SEMUA PC client yang terhubung."""
+        if not self.engine.clients:
+            messagebox.showinfo("Informasi", "Belum ada PC Client yang terhubung saat ini.")
+            return
+        count = len(self.engine.clients)
+        if messagebox.askyesno(
+            "Konfirmasi Pembersihan Massal",
+            f"Hapus folder sisa (_MEI) dan file unduhan update sisa di folder Temp pada {count} PC Client yang terhubung?\n\n"
+            "Folder milik aplikasi yang sedang berjalan tidak akan disentuh."
+        ):
+            sent = self.engine.broadcast_cleanup()
+            self._append_log(f"🧹 Perintah pembersihan folder sisa dikirim ke {sent} PC Client.")
 
     def _update_single_client_action(self, client_id: str):
         session = self.engine.clients.get(client_id)
@@ -735,6 +772,17 @@ class ServerApp(ctk.CTk):
                 command=lambda c=cid: self.engine.send_force_close_to_client(c, mode="window")
             )
             btn_force_win.pack(side="left")
+
+            btn_cleanup = ctk.CTkButton(
+                btn_bar,
+                text="🧹 Bersihkan",
+                width=110,
+                height=26,
+                fg_color="#0f766e",
+                hover_color="#115e59",
+                command=lambda c=cid: self._cleanup_single_client_action(c)
+            )
+            btn_cleanup.pack(side="left", padx=(6, 0))
 
             # Aksi Kontrol Daya di sisi kanan
             btn_single_shut = ctk.CTkButton(

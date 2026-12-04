@@ -427,6 +427,45 @@ class TestServerUpdaterVerification(unittest.TestCase):
         self.assertFalse(os.path.exists(dest))
 
 
+class TestCleanupLeftoverFolders(unittest.TestCase):
+    """Fitur v1.7.14: perintah server untuk menghapus folder sisa _MEI & file update di Temp client."""
+
+    def test_cleanup_removes_stale_mei_and_update_files_only(self):
+        from client.updater import cleanup_leftover_folders
+        tmp = tempfile.mkdtemp()
+        mei_a = os.path.join(tmp, "_MEI111aaa")
+        mei_b = os.path.join(tmp, "_MEI222bbb")
+        mei_current = os.path.join(tmp, "_MEI999cur")
+        for d in (mei_a, mei_b, mei_current):
+            os.makedirs(d)
+            with open(os.path.join(d, "python311.dll"), "wb") as f:
+                f.write(b"x")
+        leftover = os.path.join(tmp, "ClientAgent_update_1.6.10.exe")
+        with open(leftover, "wb") as f:
+            f.write(b"x")
+        keep = os.path.join(tmp, "berkas_lain.txt")
+        with open(keep, "wb") as f:
+            f.write(b"jangan dihapus")
+
+        res = cleanup_leftover_folders(temp_dir=tmp, current_mei=mei_current)
+
+        self.assertEqual(res["mei_deleted"], 2)
+        self.assertEqual(res["files_deleted"], 1)
+        self.assertFalse(os.path.exists(mei_a))
+        self.assertFalse(os.path.exists(mei_b))
+        self.assertTrue(os.path.exists(mei_current))  # folder proses berjalan tidak disentuh
+        self.assertFalse(os.path.exists(leftover))
+        self.assertTrue(os.path.exists(keep))
+
+    def test_cleanup_message_types_roundtrip(self):
+        from shared.protocol import create_message, parse_message, TYPE_CLEANUP_CLIENT, TYPE_CLEANUP_RESULT
+        msg = parse_message(create_message(TYPE_CLEANUP_RESULT, {"client_id": "x", "mei_deleted": 3}))
+        self.assertEqual(msg["type"], TYPE_CLEANUP_RESULT)
+        self.assertEqual(msg["payload"]["mei_deleted"], 3)
+        msg2 = parse_message(create_message(TYPE_CLEANUP_CLIENT, {}))
+        self.assertEqual(msg2["type"], TYPE_CLEANUP_CLIENT)
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])

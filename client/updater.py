@@ -158,6 +158,43 @@ def run_detached_updater_batch(new_exe_path: str, target_exe_path: str) -> bool:
         print(f"[UPDATER] Gagal menjalankan Updater.exe: {e}")
         return False
 
+def cleanup_leftover_folders(temp_dir: str = None, current_mei: str = None) -> dict:
+    """Hapus folder sisa PyInstaller (_MEI*) dan file unduhan update sisa di folder Temp.
+
+    Folder _MEI milik proses yang SEDANG berjalan tidak disentuh (masih dipakai).
+    Mengembalikan dict: mei_deleted, mei_failed, files_deleted.
+    """
+    import glob
+    import shutil
+
+    if temp_dir is None:
+        temp_dir = os.environ.get("TEMP", os.path.expanduser(r"~\AppData\Local\Temp"))
+    if current_mei is None and getattr(sys, "frozen", False):
+        current_mei = getattr(sys, "_MEIPASS", None)
+    current_norm = os.path.normpath(current_mei) if current_mei else None
+
+    result = {"mei_deleted": 0, "mei_failed": 0, "files_deleted": 0}
+
+    for path in glob.glob(os.path.join(temp_dir, "_MEI*")):
+        if not os.path.isdir(path):
+            continue
+        if current_norm and os.path.normpath(path) == current_norm:
+            continue
+        try:
+            shutil.rmtree(path)
+            result["mei_deleted"] += 1
+        except Exception:
+            result["mei_failed"] += 1
+
+    for path in glob.glob(os.path.join(temp_dir, "ClientAgent_update_*.exe")):
+        try:
+            os.remove(path)
+            result["files_deleted"] += 1
+        except Exception:
+            pass
+
+    return result
+
 def file_sha256(path: str) -> str:
     """Hitung SHA-256 sebuah file (untuk verifikasi keutuhan hasil unduhan)."""
     import hashlib
