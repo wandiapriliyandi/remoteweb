@@ -54,14 +54,18 @@ def fetch_release_digests(tag: str) -> Dict[str, str]:
         return {}
 
 def get_server_exe_path() -> str:
-    """Mendapatkan path file ServerAdmin.exe resmi di AppData atau executable aktif."""
+    """Path ServerAdmin.exe yang harus ditimpa saat update: utamakan executable yang SEDANG BERJALAN.
+
+    (Sama seperti client: mendahulukan file AppData bisa menimpa salinan yang salah
+    bila ada dua salinan aplikasi di satu PC, dan versi tidak pernah naik.)
+    """
+    if getattr(sys, 'frozen', False):
+        return sys.executable
+
     local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
     installed = os.path.join(local_app_data, "RemotePCWebMonitor", "ServerAdmin.exe")
     if os.path.exists(installed):
         return installed
-
-    if getattr(sys, 'frozen', False):
-        return sys.executable
 
     dist_exe = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "dist", "ServerAdmin.exe"))
     return dist_exe
@@ -170,14 +174,34 @@ def ensure_client_exe_available(
 
     # Impor lokal: server_core tidak mengimpor modul ini, jadi tidak ada siklus impor.
     from server.server_core import RemoteServerEngine
-    local_path = RemoteServerEngine.find_client_exe_path()
-    if local_path and os.path.exists(local_path):
-        result.update({"path": local_path, "source": "local"})
-        return result
 
     info = check_github_update()
-    download_url = info.get("client_asset_url")
     version = info.get("latest_version") or APP_VERSION
+    result["version"] = version
+
+    # Hash resmi rilis terbaru: file master lokal WAJIB cocok dengan ini.
+    # File sisa versi lama yang tidak pernah terverifikasi adalah penyebab update
+    # client berputar (loop): server menyiarkan file lama sambil mengklaim versi baru.
+    expected_client_sha = info.get("client_asset_sha256") or ""
+    if not expected_client_sha:
+        expected_client_sha = fetch_release_digests(version).get("clientagent.exe", "")
+
+    local_path = RemoteServerEngine.find_client_exe_path()
+    if local_path and os.path.exists(local_path):
+        if not expected_client_sha:
+            # Tidak ada hash pembanding (mis. internet mati): pakai file lokal apa adanya.
+            result.update({"path": local_path, "source": "local"})
+            return result
+        try:
+            local_sha = _file_sha256(local_path)
+        except Exception:
+            local_sha = ""
+        if local_sha and local_sha.lower() == expected_client_sha.lower():
+            result.update({"path": local_path, "source": "local"})
+            return result
+        # File lokal BASI / tidak cocok dengan rilis terbaru -> unduh ulang terverifikasi di bawah.
+
+    download_url = info.get("client_asset_url")
     if not download_url:
         download_url = f"https://github.com/{GITHUB_REPO}/releases/download/v{version}/ClientAgent.exe"
 
@@ -188,10 +212,13 @@ def ensure_client_exe_available(
         result["error"] = f"Gagal menyiapkan folder cache: {e}"
         return result
 
-    # Verifikasi hash resmi GitHub agar file master yang rusak tidak ikut tersebar ke semua client
-    expected_client_sha = info.get("client_asset_sha256") or fetch_release_digests(version).get("clientagent.exe", "")
     if download_file_with_progress(download_url, cache_path, on_progress, expected_sha256=expected_client_sha):
         result.update({"path": cache_path, "version": version, "source": "github"})
+    elif local_path and os.path.exists(local_path):
+        result.update({
+            "path": local_path, "source": "local",
+            "error": "File master lokal tidak cocok dengan rilis terbaru dan unduhan penggantinya gagal; memakai file lokal apa adanya."
+        })
     else:
         result["error"] = "Gagal mengunduh ClientAgent.exe dari GitHub Releases (atau file tidak lolos verifikasi keutuhan). Periksa koneksi internet PC server."
     return result
@@ -306,6 +333,33 @@ def run_server_detached_updater_batch(new_exe_path: str, target_exe_path: str) -
         print(f"[GH_UPDATER] Gagal menjalankan Updater.exe: {e}")
         return False
 
+def cleanup_other_server_copies(target_path: str):
+    """Versi server dari client.updater.cleanup_other_copies: hapus salinan ServerAdmin.exe
+    duplikat di lokasi resmi (AppData) bila target update di tempat lain + sisa .old_*."""
+    try:
+        target_abs = os.path.abspath(target_path)
+        local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
+        canonical = os.path.join(local_app_data, "RemotePCWebMonitor", "ServerAdmin.exe")
+        if os.path.exists(canonical) and os.path.abspath(canonical) != target_abs:
+            try:
+                os.remove(canonical)
+            except Exception:
+                try:
+                    os.rename(canonical, canonical + f".old_{int(time.time())}")
+                except Exception:
+                    pass
+        folder = os.path.dirname(target_abs)
+        base = os.path.basename(target_abs)
+        if folder and os.path.isdir(folder):
+            for name in os.listdir(folder):
+                if name.startswith(base + ".old_"):
+                    try:
+                        os.remove(os.path.join(folder, name))
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+
 def perform_server_update(
     download_url: str,
     on_status: Optional[Callable[[str, int], None]] = None
@@ -343,6 +397,9 @@ def perform_server_update(
 
     if on_status:
         on_status("installing", 100)
+
+    # Update harus bersih dari yang lama: hapus salinan duplikat & sisa .old_* sebelum menimpa
+    cleanup_other_server_copies(target_exe)
 
     if run_server_detached_updater_batch(new_exe, target_exe):
         time.sleep(0.5)

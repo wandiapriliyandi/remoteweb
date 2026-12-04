@@ -32,7 +32,7 @@ from client.browser_watcher import (
     find_top_browser_window
 )
 from client.config import load_client_config, save_client_config
-from client.updater import perform_auto_update
+from client.updater import perform_auto_update, should_skip_update_attempt, mark_update_attempt
 
 class ClientEngine:
     def __init__(self):
@@ -211,14 +211,38 @@ class ClientEngine:
                             self.log(f"🔔 Server menawarkan update versi v{target_ver}: {changelog}")
 
                             if not self._is_updating and is_newer_version(target_ver, APP_VERSION):
-                                self._is_updating = True
-                                sumber = "GitHub (perintah server)" if github_url else "Server (LAN)"
-                                self.log(f"🚀 Memulai unduhan otomatis v{target_ver} dari {sumber}...")
-                                threading.Thread(
-                                    target=self._execute_auto_update,
-                                    args=(download_url, target_ver, expected_sha256, github_url),
-                                    daemon=True
-                                ).start()
+                                if should_skip_update_attempt(self.config, target_ver):
+                                    # Versi sama baru saja dicoba tapi versi tidak naik: file dari
+                                    # server kemungkinan salah versi. Berhenti, jangan berputar.
+                                    detail = (
+                                        f"Update v{target_ver} sudah dicoba tetapi versi aplikasi tidak naik "
+                                        "(tetap v" + APP_VERSION + ") - file update dari server kemungkinan "
+                                        "salah versi. Percobaan diabaikan agar tidak berputar (loop)."
+                                    )
+                                    self.log(f"⚠️ {detail}")
+                                    if self.is_connected and self._ws and self._loop:
+                                        msg = create_message(TYPE_UPDATE_PROGRESS, {
+                                            "client_id": self.client_id,
+                                            "status": "failed",
+                                            "percent": 0,
+                                            "version": target_ver,
+                                            "detail": detail
+                                        })
+                                        asyncio.run_coroutine_threadsafe(self._ws.send(msg), self._loop)
+                                else:
+                                    mark_update_attempt(self.config, target_ver)
+                                    try:
+                                        save_client_config(self.config)
+                                    except Exception:
+                                        pass
+                                    self._is_updating = True
+                                    sumber = "GitHub (perintah server)" if github_url else "Server (LAN)"
+                                    self.log(f"🚀 Memulai unduhan otomatis v{target_ver} dari {sumber}...")
+                                    threading.Thread(
+                                        target=self._execute_auto_update,
+                                        args=(download_url, target_ver, expected_sha256, github_url),
+                                        daemon=True
+                                    ).start()
                             else:
                                 self.log(f"Aplikasi sudah pada versi terbaru (v{APP_VERSION}).")
 

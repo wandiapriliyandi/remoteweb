@@ -372,6 +372,34 @@ class RemoteServerEngine:
         except Exception:
             return ""
 
+    def _official_client_sha256(self, version: str) -> str:
+        """Hash SHA-256 resmi ClientAgent.exe versi tujuan dari GitHub API (di-cache per versi).
+
+        Hash inilah yang dipakai client untuk verifikasi - BUKAN hash file lokal server,
+        karena file lokal bisa saja sisa versi lama (penyebab update client berputar/loop).
+        """
+        cache = getattr(self, "_digest_cache", None)
+        if cache is None:
+            cache = self._digest_cache = {}
+        if version not in cache:
+            try:
+                from server.github_updater import fetch_release_digests
+                cache[version] = fetch_release_digests(version).get("clientagent.exe", "")
+            except Exception:
+                cache[version] = ""
+        return cache[version]
+
+    def _update_payload_sha256(self, version: str) -> str:
+        """Tentukan hash verifikasi untuk payload update: utamakan hash resmi GitHub versi tujuan."""
+        official = self._official_client_sha256(version)
+        local = self._client_exe_sha256()
+        if official and local and official.lower() != local.lower():
+            self.log(
+                f"⚠️ File ClientAgent.exe lokal server TIDAK cocok dengan rilis resmi v{version}. "
+                "Client akan diarahkan mengambil file dari GitHub; verifikasi memakai hash resmi."
+            )
+        return official or local
+
     @staticmethod
     def _github_client_url(version: str) -> str:
         """URL unduhan ClientAgent.exe langsung dari GitHub Releases untuk sebuah versi."""
@@ -387,7 +415,7 @@ class RemoteServerEngine:
             "download_url": download_url,
             "github_url": self._github_client_url(version),
             "changelog": changelog or f"Pembaruan fitur versi {version}",
-            "sha256": self._client_exe_sha256()
+            "sha256": self._update_payload_sha256(version)
         }
         msg = create_message(TYPE_UPDATE_AVAILABLE, payload)
         self._broadcast(msg)
@@ -408,7 +436,7 @@ class RemoteServerEngine:
             "download_url": download_url,
             "github_url": self._github_client_url(version),
             "changelog": changelog or f"Pembaruan fitur versi {version}",
-            "sha256": self._client_exe_sha256()
+            "sha256": self._update_payload_sha256(version)
         }
         msg = create_message(TYPE_UPDATE_AVAILABLE, payload)
         self._send_to_ws(session.websocket, msg)

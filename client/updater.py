@@ -10,14 +10,21 @@ from typing import Callable, Optional
 LAST_DOWNLOAD_ERROR = ""
 
 def get_target_exe_path() -> str:
-    """Mendapatkan path file ClientAgent.exe resmi di AppData atau executable aktif."""
+    """Path ClientAgent.exe yang harus ditimpa saat update.
+
+    PRIORITAS UTAMA: executable yang SEDANG BERJALAN (sys.executable pada build beku).
+    Dulu file di AppData selalu didahulukan - bila di PC ada DUA salinan aplikasi,
+    update menimpa salinan yang salah (yang tidak pernah dijalankan), sementara salinan
+    yang hidup & terdaftar autostart tetap versi lama selamanya: update berputar (loop),
+    versi tidak pernah naik. Itu yang terjadi di lapangan (client mentok v1.6.7).
+    """
+    if getattr(sys, 'frozen', False):
+        return sys.executable
+
     local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
     installed = os.path.join(local_app_data, "RemotePCWebMonitor", "ClientAgent.exe")
     if os.path.exists(installed):
         return installed
-
-    if getattr(sys, 'frozen', False):
-        return sys.executable
 
     dist_exe = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "dist", "ClientAgent.exe"))
     return dist_exe
@@ -195,6 +202,32 @@ def cleanup_leftover_folders(temp_dir: str = None, current_mei: str = None) -> d
 
     return result
 
+UPDATE_ATTEMPT_WINDOW = 1800  # 30 menit: jendela deteksi update berputar (loop)
+
+def should_skip_update_attempt(config: dict, target_ver: str, now: float = None) -> bool:
+    """True bila versi target yang sama BARU SAJA dicoba dipasang tetapi versi aplikasi tidak naik.
+
+    Itu indikasi file update yang diterima salah versi/rusak: mencoba lagi hanya akan
+    berputar (unduh -> pasang -> restart -> versi tetap -> unduh lagi). Lebih baik berhenti
+    dan melapor, daripada loop tanpa henti.
+    """
+    if now is None:
+        now = time.time()
+    attempt = (config or {}).get("last_update_attempt") or {}
+    if attempt.get("version") != target_ver:
+        return False
+    try:
+        last_time = float(attempt.get("time", 0) or 0)
+    except Exception:
+        last_time = 0
+    return (now - last_time) < UPDATE_ATTEMPT_WINDOW
+
+def mark_update_attempt(config: dict, target_ver: str, now: float = None):
+    """Catat bahwa pemasangan versi target sedang dicoba (untuk deteksi loop di penawaran berikutnya)."""
+    if now is None:
+        now = time.time()
+    config["last_update_attempt"] = {"version": target_ver, "time": now}
+
 GITHUB_REPO = "wandiapriliyandi/remoteweb"
 
 def client_download_url(version: str) -> str:
@@ -296,6 +329,38 @@ def _download_with_retries(
             time.sleep(2)
     return False
 
+def cleanup_other_copies(target_path: str):
+    """Bersihkan salinan ClientAgent.exe LAIN selain target update + sisa file .old_* di sebelah target.
+
+    Update harus bersih dari yang lama: dua salinan aplikasi yang hidup berdampingan
+    membuat shortcut/autostart menjalankan salinan basi sementara update menimpa salinan
+    satunya - versi tidak pernah naik. Fungsi ini menghapus salinan duplikat di lokasi
+    pemasangan resmi (AppData) bila target update berada di tempat lain.
+    """
+    try:
+        target_abs = os.path.abspath(target_path)
+        local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
+        canonical = os.path.join(local_app_data, "RemotePCWebMonitor", "ClientAgent.exe")
+        if os.path.exists(canonical) and os.path.abspath(canonical) != target_abs:
+            try:
+                os.remove(canonical)
+            except Exception:
+                try:
+                    os.rename(canonical, canonical + f".old_{int(time.time())}")
+                except Exception:
+                    pass
+        folder = os.path.dirname(target_abs)
+        base = os.path.basename(target_abs)
+        if folder and os.path.isdir(folder):
+            for name in os.listdir(folder):
+                if name.startswith(base + ".old_"):
+                    try:
+                        os.remove(os.path.join(folder, name))
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+
 def perform_auto_update(
     download_url: str,
     on_status: Optional[Callable[..., None]] = None,
@@ -342,6 +407,9 @@ def perform_auto_update(
 
     if on_status:
         on_status("installing", 100)
+
+    # Update harus bersih dari yang lama: hapus salinan duplikat & sisa .old_* sebelum menimpa
+    cleanup_other_copies(target_exe)
 
     # Jalankan script batch detached
     if run_detached_updater_batch(new_exe, target_exe):

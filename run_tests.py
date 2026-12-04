@@ -600,6 +600,133 @@ class TestClientCheckUpdate(unittest.TestCase):
         self.assertEqual(_parse_client_digest({"assets": []}), "")
 
 
+class TestUpdateLoopFix(unittest.TestCase):
+    """Perbaikan v1.10.15: update client berputar (loop) & versi tidak pernah naik dari 1.6.7."""
+
+    def test_target_exe_prioritizes_running_exe(self):
+        # Bila ada dua salinan, yang ditimpa WAJIB salinan yang sedang berjalan,
+        # bukan salinan di AppData yang tidak pernah dijalankan.
+        import sys as _sys
+        from unittest import mock
+        import client.updater as cu
+        with tempfile.TemporaryDirectory() as td:
+            appdata = os.path.join(td, "AppData")
+            installed_dir = os.path.join(appdata, "RemotePCWebMonitor")
+            os.makedirs(installed_dir)
+            with open(os.path.join(installed_dir, "ClientAgent.exe"), "wb") as f:
+                f.write(b"APPADATA-COPY")
+            running = os.path.join(td, "elsewhere", "ClientAgent.exe")
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": appdata}), \
+                 mock.patch.object(_sys, "executable", running), \
+                 mock.patch.object(_sys, "frozen", True, create=True):
+                self.assertEqual(cu.get_target_exe_path(), running)
+
+    def test_cleanup_other_copies(self):
+        from unittest import mock
+        import client.updater as cu
+        with tempfile.TemporaryDirectory() as td:
+            appdata = os.path.join(td, "AppData")
+            installed_dir = os.path.join(appdata, "RemotePCWebMonitor")
+            os.makedirs(installed_dir)
+            dup = os.path.join(installed_dir, "ClientAgent.exe")
+            with open(dup, "wb") as f:
+                f.write(b"OLD-DUP")
+            run_dir = os.path.join(td, "run")
+            os.makedirs(run_dir)
+            target = os.path.join(run_dir, "ClientAgent.exe")
+            with open(target, "wb") as f:
+                f.write(b"RUNNING")
+            stale = os.path.join(run_dir, "ClientAgent.exe.old_123")
+            with open(stale, "wb") as f:
+                f.write(b"STALE")
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": appdata}):
+                cu.cleanup_other_copies(target)
+            self.assertFalse(os.path.exists(dup))       # duplikat terhapus
+            self.assertFalse(os.path.exists(stale))     # sisa .old_* terhapus
+            self.assertTrue(os.path.exists(target))     # target tidak disentuh
+
+    def test_update_attempt_guard(self):
+        from client.updater import should_skip_update_attempt, mark_update_attempt
+        cfg = {}
+        self.assertFalse(should_skip_update_attempt(cfg, "1.10.15", now=1000.0))
+        mark_update_attempt(cfg, "1.10.15", now=1000.0)
+        self.assertTrue(should_skip_update_attempt(cfg, "1.10.15", now=1100.0))   # dlm jendela 30 mnt
+        self.assertFalse(should_skip_update_attempt(cfg, "1.10.15", now=1000.0 + 1801))  # jendela lewat
+        self.assertFalse(should_skip_update_attempt(cfg, "1.10.16", now=1100.0))  # versi lain
+
+    def test_payload_sha_prefers_official_digest(self):
+        from server.server_core import RemoteServerEngine
+        engine = RemoteServerEngine()
+        with tempfile.TemporaryDirectory() as td:
+            local_file = os.path.join(td, "ClientAgent.exe")
+            with open(local_file, "wb") as f:
+                f.write(b"STALE-LOCAL")
+            orig = RemoteServerEngine.find_client_exe_path
+            RemoteServerEngine.find_client_exe_path = staticmethod(lambda: local_file)
+            try:
+                engine._digest_cache = {"1.10.15": "officialhash"}
+                self.assertEqual(engine._update_payload_sha256("1.10.15"), "officialhash")
+                engine._digest_cache = {"1.10.15": ""}
+                import hashlib as _hl
+                self.assertEqual(
+                    engine._update_payload_sha256("1.10.15"),
+                    _hl.sha256(b"STALE-LOCAL").hexdigest()
+                )
+            finally:
+                RemoteServerEngine.find_client_exe_path = orig
+
+    def test_ensure_client_exe_stale_vs_matching(self):
+        import hashlib as _hl
+        import server.github_updater as gh
+        from server.server_core import RemoteServerEngine
+        with tempfile.TemporaryDirectory() as td:
+            appdata = os.path.join(td, "AppData")
+            os.makedirs(appdata)
+            local_file = os.path.join(td, "ClientAgent.exe")
+            with open(local_file, "wb") as f:
+                f.write(b"OLD")
+            info = {
+                "latest_version": "1.10.15",
+                "client_asset_url": "https://example.invalid/ClientAgent.exe",
+                "client_asset_sha256": _hl.sha256(b"NEW").hexdigest(),
+            }
+
+            def fake_download(url, dest, cb=None, expected_sha256=""):
+                with open(dest, "wb") as f:
+                    f.write(b"NEW")
+                return True
+
+            orig_find = RemoteServerEngine.find_client_exe_path
+            orig_check = gh.check_github_update
+            orig_dl = gh.download_file_with_progress
+            orig_env = os.environ.get("LOCALAPPDATA")
+            RemoteServerEngine.find_client_exe_path = staticmethod(lambda: local_file)
+            gh.check_github_update = lambda: dict(info)
+            gh.download_file_with_progress = fake_download
+            os.environ["LOCALAPPDATA"] = appdata
+            try:
+                # File lokal basi -> diunduh ulang dari GitHub
+                res = gh.ensure_client_exe_available()
+                self.assertEqual(res["source"], "github")
+                with open(res["path"], "rb") as f:
+                    self.assertEqual(f.read(), b"NEW")
+                # File lokal cocok dgn rilis -> dipakai langsung, tanpa unduh
+                with open(local_file, "wb") as f:
+                    f.write(b"NEW")
+                gh.download_file_with_progress = lambda *a, **k: (_ for _ in ()).throw(AssertionError("tidak boleh unduh"))
+                res2 = gh.ensure_client_exe_available()
+                self.assertEqual(res2["source"], "local")
+                self.assertEqual(res2["path"], local_file)
+            finally:
+                RemoteServerEngine.find_client_exe_path = orig_find
+                gh.check_github_update = orig_check
+                gh.download_file_with_progress = orig_dl
+                if orig_env is None:
+                    os.environ.pop("LOCALAPPDATA", None)
+                else:
+                    os.environ["LOCALAPPDATA"] = orig_env
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
