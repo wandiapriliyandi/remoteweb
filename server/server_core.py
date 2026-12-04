@@ -130,14 +130,25 @@ class RemoteServerEngine:
         self.on_clients_changed: Optional[Callable[[], None]] = None
         self.on_activity_received: Optional[Callable[[str, dict], None]] = None
 
+    @staticmethod
+    def _safe_print(text: str):
+        """Print yang tidak pernah meledak di konsol Windows (cp1252 tidak bisa encode emoji)."""
+        try:
+            print(text)
+        except Exception:
+            try:
+                print(text.encode("ascii", "replace").decode("ascii"))
+            except Exception:
+                pass
+
     def log(self, message: str):
         if self.on_log:
             try:
                 self.on_log(message)
             except Exception as e:
-                print(f"[SERVER] {message} (UI error: {e})")
+                self._safe_print(f"[SERVER] {message} (UI error: {e})")
         else:
-            print(f"[SERVER] {message}")
+            self._safe_print(f"[SERVER] {message}")
 
     def _notify_clients_changed(self):
         """Pemberitahuan perubahan daftar client dengan penanganan error aman."""

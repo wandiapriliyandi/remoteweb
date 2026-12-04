@@ -135,6 +135,16 @@ def run_detached_updater_batch(new_exe_path: str, target_exe_path: str) -> bool:
     """Menjalankan Updater.exe mandiri untuk menimpa file lama dan merestart client ke tray secara bersih."""
     updater_bin = get_updater_exe_path()
     current_pid = str(os.getpid())
+    # Pada build beku (PyInstaller onefile), proses induk adalah bootloader yang akan
+    # membersihkan folder _MEI lama setelah proses ini mati. Ikut sertakan PID-nya agar
+    # Updater.exe menunggu pembersihan itu selesai sebelum menjalankan exe baru.
+    if getattr(sys, "frozen", False):
+        try:
+            parent_pid = os.getppid()
+            if parent_pid and parent_pid != os.getpid():
+                current_pid = f"{os.getpid()},{parent_pid}"
+        except Exception:
+            pass
 
     try:
         CREATE_NO_WINDOW = 0x08000000

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -24,8 +25,21 @@ namespace RemoteWebMonitor
                 Environment.SetEnvironmentVariable("PYTHONHOME", null);
                 Environment.SetEnvironmentVariable("PYTHONPATH", null);
 
+                // args[0] boleh berisi beberapa PID dipisah koma: PID utama (proses aplikasi,
+                // ditunggu lalu dibunuh bila macet) diikuti PID induk bootloader PyInstaller
+                // yang HANYA ditunggu selesai membersihkan folder _MEI lamanya - tidak dibunuh.
+                string[] pidParts = (args[0] ?? "").Split(',');
                 int oldPid;
-                int.TryParse(args[0], out oldPid);
+                int.TryParse(pidParts.Length > 0 ? pidParts[0] : "", out oldPid);
+                List<int> waitOnlyPids = new List<int>();
+                for (int i = 1; i < pidParts.Length; i++)
+                {
+                    int p;
+                    if (int.TryParse(pidParts[i], out p) && p > 0 && p != oldPid)
+                    {
+                        waitOnlyPids.Add(p);
+                    }
+                }
                 string newFile = args[1];
                 string targetFile = args[2];
                 string extraArgs = args.Length > 3 ? args[3] : "";
@@ -48,6 +62,25 @@ namespace RemoteWebMonitor
                     catch
                     {
                         // Proses mungkin sudah keluar
+                    }
+                }
+
+                // Tunggu induk bootloader PyInstaller selesai membersihkan folder _MEI lama,
+                // agar exe baru tidak mulai saat folder temp lama masih dibongkar (penyebab
+                // error "Failed to load Python DLL ... _MEI... could not be found").
+                foreach (int wp in waitOnlyPids)
+                {
+                    try
+                    {
+                        Process bp = Process.GetProcessById(wp);
+                        if (!bp.HasExited)
+                        {
+                            bp.WaitForExit(3000);
+                        }
+                    }
+                    catch
+                    {
+                        // Proses induk mungkin sudah keluar
                     }
                 }
 

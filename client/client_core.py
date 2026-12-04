@@ -67,14 +67,25 @@ class ClientEngine:
         except Exception:
             return "127.0.0.1"
 
+    @staticmethod
+    def _safe_print(text: str):
+        """Print yang tidak pernah meledak di konsol Windows (cp1252 tidak bisa encode emoji)."""
+        try:
+            print(text)
+        except Exception:
+            try:
+                print(text.encode("ascii", "replace").decode("ascii"))
+            except Exception:
+                pass
+
     def log(self, message: str):
         if self.on_log:
             try:
                 self.on_log(message)
             except Exception as e:
-                print(f"[CLIENT] {message} (UI error: {e})")
+                self._safe_print(f"[CLIENT] {message} (UI error: {e})")
         else:
-            print(f"[CLIENT] {message}")
+            self._safe_print(f"[CLIENT] {message}")
 
     def update_server_target(self, ip: str, port: int = 8765):
         """Memperbarui alamat IP dan Port target server."""
