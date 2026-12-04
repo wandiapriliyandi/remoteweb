@@ -71,6 +71,21 @@ def get_server_exe_path() -> str:
     return dist_exe
 
 def check_github_update() -> Dict[str, Any]:
+    """Periksa rilis terbaru di GitHub, dengan percobaan ulang untuk gangguan sesaat.
+
+    Kegagalan DNS sesaat (mis. '[Errno 11001] getaddrinfo failed' saat WiFi sekolah
+    berkedip) tidak boleh langsung menggagalkan pemeriksaan: coba hingga 3 kali
+    dengan jeda, baru laporkan gagal.
+    """
+    result = _check_github_update_once()
+    attempts = 1
+    while result.get("error") and attempts < 3:
+        time.sleep(2)
+        result = _check_github_update_once()
+        attempts += 1
+    return result
+
+def _check_github_update_once() -> Dict[str, Any]:
     """
     Mengecek rilis terbaru di GitHub tanpa batasan kuota (Rate-Limit Free)
     menggunakan redirect publik https://github.com/<repo>/releases/latest.

@@ -794,6 +794,27 @@ class TestClientUpdateServerWay(unittest.TestCase):
             self.assertEqual(seen["exists_at_start"], [False, False])
 
 
+class TestCheckUpdateRetry(unittest.TestCase):
+    """v1.11.18: pemeriksaan update server tahan gangguan DNS sesaat (Errno 11001)."""
+
+    def test_check_github_update_retries(self):
+        from unittest import mock
+        import server.github_updater as gh
+        calls = {"n": 0}
+
+        def flaky():
+            calls["n"] += 1
+            if calls["n"] < 3:
+                return {"error": "Gagal memeriksa pembaruan: <urlopen error [Errno 11001] getaddrinfo failed>", "latest_version": "1.11.18"}
+            return {"error": None, "latest_version": "1.11.18"}
+
+        with mock.patch.object(gh, "_check_github_update_once", side_effect=flaky), \
+             mock.patch.object(gh.time, "sleep", lambda s: None):
+            res = gh.check_github_update()
+        self.assertIsNone(res["error"])
+        self.assertEqual(calls["n"], 3)
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
