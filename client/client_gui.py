@@ -15,8 +15,9 @@ from client.autostart import (
     is_autostart_enabled,
     enable_autostart,
     disable_autostart,
-    sync_autostart_command
+    ensure_autostart
 )
+from client.config import save_client_config
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
@@ -110,8 +111,14 @@ class ClientApp(ctk.CTk):
         # Inisialisasi System Tray Icon di latar belakang
         self._setup_tray()
 
-        # Sinkronisasi registry auto-start jika sebelumnya terdaftar tanpa argumen --minimized
-        sync_autostart_command()
+        # Self-healing auto-start: daftarkan ulang bila entri registry hilang/basi,
+        # kecuali pengguna sendiri yang mematikannya lewat switch (tersimpan di config).
+        autostart_status = ensure_autostart(self.engine.config.get("autostart_enabled", True))
+        if autostart_status == "fixed":
+            self._append_log("Auto-start Windows dipulihkan otomatis (entri startup sebelumnya hilang/basi).")
+        elif autostart_status == "blocked":
+            self._append_log("PERINGATAN: Auto-start terdaftar tapi dimatikan di Task Manager > Startup apps. Aktifkan lagi dari sana agar client jalan saat PC nyala.")
+        self._refresh_autostart_switch()
 
         # Jalankan engine client setelah mainloop aktif dan stabil
         self.after(150, self.engine.start)
@@ -349,15 +356,26 @@ class ClientApp(ctk.CTk):
         self.engine.update_server_target(ip, port)
         messagebox.showinfo("Berhasil", f"Target server diatur ke {ip}:{port}")
 
+    def _refresh_autostart_switch(self):
+        """Samakan tampilan switch dengan keadaan registry + pilihan pengguna."""
+        if self.engine.config.get("autostart_enabled", True) and is_autostart_enabled():
+            self.switch_autostart.select()
+        else:
+            self.switch_autostart.deselect()
+
     def _toggle_autostart(self):
         if self.switch_autostart.get():
             if enable_autostart():
+                self.engine.config["autostart_enabled"] = True
+                save_client_config(self.engine.config)
                 self._append_log("Auto-start Windows AKTIF (Otomatis berjalan di System Tray saat PC boot).")
             else:
                 self.switch_autostart.deselect()
                 messagebox.showerror("Gagal", "Gagal mengaktifkan auto-start di registry Windows.")
         else:
             if disable_autostart():
+                self.engine.config["autostart_enabled"] = False
+                save_client_config(self.engine.config)
                 self._append_log("Auto-start Windows DINONAKTIFKAN.")
             else:
                 self.switch_autostart.select()

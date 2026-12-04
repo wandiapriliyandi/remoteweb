@@ -103,6 +103,52 @@ def check_github_update() -> Dict[str, Any]:
 
     return result
 
+def get_client_cache_path() -> str:
+    """Lokasi cache ClientAgent.exe hasil unduhan dari GitHub, di folder data aplikasi.
+
+    Folder ini termasuk yang dicari RemoteServerEngine.find_client_exe_path(),
+    jadi file hasil unduhan di sini langsung bisa disajikan HTTP update server lokal.
+    """
+    local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
+    return os.path.join(local_app_data, "RemotePCWebMonitor", "ClientAgent.exe")
+
+def ensure_client_exe_available(
+    on_progress: Optional[Callable[[int, int], None]] = None
+) -> Dict[str, Any]:
+    """Pastikan file master ClientAgent.exe tersedia untuk disebarkan ke client.
+
+    Urutan: (1) file lokal yang sudah ada (folder server / dist / AppData),
+    (2) unduh dari GitHub Releases terbaru ke cache AppData.
+    Mengembalikan dict: path (None bila gagal), version, source ("local"/"github"), error.
+    """
+    result: Dict[str, Any] = {"path": None, "version": APP_VERSION, "source": None, "error": None}
+
+    # Impor lokal: server_core tidak mengimpor modul ini, jadi tidak ada siklus impor.
+    from server.server_core import RemoteServerEngine
+    local_path = RemoteServerEngine.find_client_exe_path()
+    if local_path and os.path.exists(local_path):
+        result.update({"path": local_path, "source": "local"})
+        return result
+
+    info = check_github_update()
+    download_url = info.get("client_asset_url")
+    version = info.get("latest_version") or APP_VERSION
+    if not download_url:
+        download_url = f"https://github.com/{GITHUB_REPO}/releases/download/v{version}/ClientAgent.exe"
+
+    cache_path = get_client_cache_path()
+    try:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+    except Exception as e:
+        result["error"] = f"Gagal menyiapkan folder cache: {e}"
+        return result
+
+    if download_file_with_progress(download_url, cache_path, on_progress):
+        result.update({"path": cache_path, "version": version, "source": "github"})
+    else:
+        result["error"] = "Gagal mengunduh ClientAgent.exe dari GitHub Releases. Periksa koneksi internet PC server."
+    return result
+
 def download_file_with_progress(
     url: str,
     destination: str,

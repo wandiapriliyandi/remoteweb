@@ -27,7 +27,7 @@ from shared.protocol import (
 from server.storage import load_blocked_domains, save_blocked_domains, get_config_file
 from server.history_db import get_db_path, init_db, add_history_entry, get_history
 from client.config import load_client_config, save_client_config
-from server.github_updater import check_github_update, get_server_exe_path
+from server.github_updater import check_github_update, get_server_exe_path, get_client_cache_path, ensure_client_exe_available
 
 
 class TestSyntax(unittest.TestCase):
@@ -163,6 +163,24 @@ class TestGitHubUpdaterModule(unittest.TestCase):
     def test_get_server_exe_path(self):
         path = get_server_exe_path()
         self.assertTrue(path.endswith(".exe") or "ServerAdmin" in path)
+
+    def test_client_cache_path(self):
+        path = get_client_cache_path()
+        self.assertTrue(path.endswith("ClientAgent.exe"))
+        self.assertIn("RemotePCWebMonitor", path)
+
+    def test_ensure_client_exe_structure(self):
+        # Hasil harus selalu berbentuk dict lengkap; path terisi bila file lokal
+        # tersedia atau unduhan GitHub berhasil, error terisi bila keduanya gagal.
+        res = ensure_client_exe_available()
+        self.assertIn("path", res)
+        self.assertIn("version", res)
+        self.assertIn("source", res)
+        if res["path"]:
+            self.assertTrue(os.path.exists(res["path"]))
+            self.assertIn(res["source"], ("local", "github"))
+        else:
+            self.assertIsNotNone(res["error"])
 
 
 def run_all_tests() -> bool:

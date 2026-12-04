@@ -15,7 +15,8 @@ from server.storage import load_blocked_domains, save_blocked_domains
 from server.github_updater import (
     check_github_update,
     perform_server_update,
-    get_server_exe_path
+    get_server_exe_path,
+    ensure_client_exe_available
 )
 
 try:
@@ -411,45 +412,96 @@ class ServerApp(ctk.CTk):
         self.engine.broadcast_rules(self.rules)
         self._append_log(f"Aturan berhasil disinkronkan ke {len(self.engine.clients)} PC Client.")
 
+    def _ensure_client_exe_then(self, on_ready):
+        """Jalankan on_ready(path, version) begitu file master ClientAgent.exe tersedia.
+
+        File lokal dipakai bila ada. Bila tidak ada, file diunduh dulu dari
+        GitHub Releases ke cache AppData (dengan modal progres), baru on_ready dipanggil.
+        """
+        exe_path = self.engine.find_client_exe_path()
+        if exe_path and os.path.exists(exe_path):
+            on_ready(exe_path, APP_VERSION)
+            return
+
+        modal = ctk.CTkToplevel(self)
+        modal.title("Mengunduh ClientAgent.exe dari GitHub")
+        modal.geometry("400x160")
+        modal.resizable(False, False)
+        modal.transient(self)
+        modal.grab_set()
+
+        lbl_status = ctk.CTkLabel(
+            modal,
+            text="File master tidak ada di PC server.\nMengunduh ClientAgent.exe dari GitHub Releases...",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            justify="center"
+        )
+        lbl_status.pack(pady=(20, 10))
+
+        prog_bar = ctk.CTkProgressBar(modal, width=320)
+        prog_bar.set(0)
+        prog_bar.pack(pady=10)
+
+        lbl_pct = ctk.CTkLabel(modal, text="0%", font=ctk.CTkFont(size=12))
+        lbl_pct.pack()
+
+        def _progress(downloaded: int, total: int):
+            percent = int((downloaded / total) * 100) if total > 0 else 0
+            self.after(0, lambda: (prog_bar.set(percent / 100.0), lbl_pct.configure(text=f"{percent}%")))
+
+        def _worker():
+            info = ensure_client_exe_available(_progress)
+
+            def _done():
+                try:
+                    modal.destroy()
+                except Exception:
+                    pass
+                if info.get("path"):
+                    self._append_log(f"📥 ClientAgent.exe v{info.get('version')} diunduh dari GitHub ke cache server.")
+                    on_ready(info["path"], info.get("version") or APP_VERSION)
+                else:
+                    messagebox.showerror(
+                        "File Tidak Ditemukan",
+                        "File master 'ClientAgent.exe' tidak ditemukan di folder server dan gagal diunduh dari GitHub.\n\n"
+                        f"{info.get('error') or ''}\n\n"
+                        "Alternatif manual: unduh ClientAgent.exe dari GitHub Releases lalu taruh di folder 'dist/ClientAgent.exe' atau '%LOCALAPPDATA%\\RemotePCWebMonitor\\'."
+                    )
+
+            self.after(0, _done)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _update_all_clients_action(self):
         if not self.engine.clients:
             messagebox.showinfo("Informasi", "Belum ada PC Client yang terhubung saat ini.")
             return
+        self._ensure_client_exe_then(lambda _path, version: self._confirm_broadcast_update(version))
 
-        exe_path = self.engine.find_client_exe_path()
-        if not exe_path or not os.path.exists(exe_path):
-            messagebox.showerror(
-                "File Tidak Ditemukan",
-                "File master 'ClientAgent.exe' tidak ditemukan di folder server.\nPastikan file ada di folder 'dist/ClientAgent.exe'."
-            )
-            return
-
+    def _confirm_broadcast_update(self, version: str):
         if messagebox.askyesno(
             "Konfirmasi Pembaruan",
-            f"Apakah Anda yakin ingin mengirimkan perintah pembaruan fitur (v{APP_VERSION}) ke {len(self.engine.clients)} client yang terhubung?\n\nClient akan otomatis mengunduh file baru dan langsung restart di System Tray."
+            f"Apakah Anda yakin ingin mengirimkan perintah pembaruan fitur (v{version}) ke {len(self.engine.clients)} client yang terhubung?\n\nClient akan otomatis mengunduh file baru dan langsung restart di System Tray."
         ):
-            count = self.engine.broadcast_update(APP_VERSION)
-            self._append_log(f"🚀 Memulai siaran pembaruan v{APP_VERSION} ke {count} PC Client.")
+            count = self.engine.broadcast_update(version)
+            self._append_log(f"🚀 Memulai siaran pembaruan v{version} ke {count} PC Client.")
 
     def _update_single_client_action(self, client_id: str):
         session = self.engine.clients.get(client_id)
         if not session:
             return
+        self._ensure_client_exe_then(lambda _path, version: self._confirm_single_update(client_id, version))
 
-        exe_path = self.engine.find_client_exe_path()
-        if not exe_path or not os.path.exists(exe_path):
-            messagebox.showerror(
-                "File Tidak Ditemukan",
-                "File master 'ClientAgent.exe' tidak ditemukan di folder server."
-            )
+    def _confirm_single_update(self, client_id: str, version: str):
+        session = self.engine.clients.get(client_id)
+        if not session:
             return
-
         if messagebox.askyesno(
             "Konfirmasi Pembaruan",
-            f"Perbarui client '{session.hostname}' ke versi {APP_VERSION}?"
+            f"Perbarui client '{session.hostname}' ke versi {version}?"
         ):
-            self.engine.update_single_client(client_id, APP_VERSION)
-            self._append_log(f"🚀 Mengirim instruksi update v{APP_VERSION} ke {session.hostname}.")
+            self.engine.update_single_client(client_id, version)
+            self._append_log(f"🚀 Mengirim instruksi update v{version} ke {session.hostname}.")
 
     def _mass_shutdown_action(self):
         """Mematikan SEMUA PC Client yang terhubung dengan konfirmasi aman."""

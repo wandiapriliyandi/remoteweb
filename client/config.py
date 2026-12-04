@@ -23,6 +23,7 @@ def load_client_config() -> dict:
         "server_ip": "127.0.0.1",
         "server_port": 8765,
         "auto_minimize": True,
+        "autostart_enabled": True,
         "cached_rules": [
             "youtube",
             "facebook",
