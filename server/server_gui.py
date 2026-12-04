@@ -11,7 +11,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from shared.protocol import APP_VERSION
-from server.server_core import RemoteServerEngine
+from server.server_core import RemoteServerEngine, filter_clients_by_query
 from server.storage import load_blocked_domains, save_blocked_domains
 from server.github_updater import (
     check_github_update,
@@ -264,6 +264,20 @@ class ServerApp(ctk.CTk):
             command=self._cleanup_all_clients_action
         )
         self.btn_cleanup_all.pack(side="right", padx=(0, 6))
+
+        # Kotak pencarian client (berdasarkan alamat IP / nama PC) - agar tidak perlu scroll panjang
+        search_row = ctk.CTkFrame(tab_live, fg_color="transparent")
+        search_row.pack(fill="x", padx=6, pady=(0, 6))
+
+        self._client_search_var = ctk.StringVar(value="")
+        self._client_search_var.trace_add("write", self._on_client_search_changed)
+        self.entry_client_search = ctk.CTkEntry(
+            search_row,
+            textvariable=self._client_search_var,
+            placeholder_text="🔍 Cari client berdasarkan alamat IP atau nama PC...",
+            height=32
+        )
+        self.entry_client_search.pack(fill="x")
 
         # Daftar Client Scrollable (Live Cards)
         self.scroll_clients = ctk.CTkScrollableFrame(tab_live, label_text="Aktivitas Browser Real-time")
@@ -610,17 +624,40 @@ class ServerApp(ctk.CTk):
         except Exception:
             pass
 
+    def _on_client_search_changed(self, *args):
+        """Kotak pencarian berubah: gambar ulang daftar client sesuai kata kunci."""
+        try:
+            if hasattr(self, 'scroll_clients') and self.winfo_exists():
+                self._render_clients_ui()
+        except Exception:
+            pass
+
     def _render_clients_ui(self):
         for widget in self.scroll_clients.winfo_children():
             widget.destroy()
 
-        clients = self.engine.clients
-        self.lbl_client_count.configure(text=f"💻 PC Client Terpantau: {len(clients)} Online")
+        all_clients = self.engine.clients
+        query = ""
+        try:
+            query = self._client_search_var.get()
+        except Exception:
+            query = ""
+        clients = filter_clients_by_query(all_clients, query)
+
+        if query.strip():
+            self.lbl_client_count.configure(text=f"💻 PC Client Terpantau: {len(clients)} dari {len(all_clients)} Online")
+        else:
+            self.lbl_client_count.configure(text=f"💻 PC Client Terpantau: {len(all_clients)} Online")
 
         if not clients:
+            empty_text = (
+                f"Tidak ada PC Client yang cocok dengan pencarian '{query.strip()}'."
+                if query.strip()
+                else "Menunggu PC Client terhubung dalam jaringan WiFi / LAN..."
+            )
             empty_lbl = ctk.CTkLabel(
                 self.scroll_clients,
-                text="Menunggu PC Client terhubung dalam jaringan WiFi / LAN...",
+                text=empty_text,
                 text_color="#94a3b8",
                 font=ctk.CTkFont(size=13, slant="italic")
             )

@@ -25,6 +25,21 @@ namespace RemoteWebMonitor
                 Environment.SetEnvironmentVariable("PYTHONHOME", null);
                 Environment.SetEnvironmentVariable("PYTHONPATH", null);
 
+                // 1b. Arahkan folder ekstraksi PyInstaller (folder _MEI) milik aplikasi baru
+                // ke folder aplikasi sendiri, BUKAN %TEMP% Windows - folder Temp kerap
+                // dibersihkan utilitas/antivirus di tengah aplikasi mulai, yang membuat
+                // python311.dll "could not be found" (kasus LAB24/LAB19/LAB6, Des 2026).
+                try
+                {
+                    string appTemp = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "RemotePCWebMonitor", "Temp");
+                    Directory.CreateDirectory(appTemp);
+                    Environment.SetEnvironmentVariable("TMP", appTemp);
+                    Environment.SetEnvironmentVariable("TEMP", appTemp);
+                }
+                catch { }
+
                 // args[0] boleh berisi beberapa PID dipisah koma: PID utama (proses aplikasi,
                 // ditunggu lalu dibunuh bila macet) diikuti PID induk bootloader PyInstaller
                 // yang HANYA ditunggu selesai membersihkan folder _MEI lamanya - tidak dibunuh.

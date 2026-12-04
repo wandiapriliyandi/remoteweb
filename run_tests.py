@@ -545,6 +545,37 @@ class TestClientUpdateFromGitHub(unittest.TestCase):
         self.assertIn("sha256", payload)
 
 
+class TestClientSearchFilter(unittest.TestCase):
+    """Fitur v1.9.14: pencarian client di GUI server berdasarkan IP / nama PC."""
+
+    def _clients(self):
+        from types import SimpleNamespace
+        return {
+            "a": SimpleNamespace(ip="192.168.100.11", hostname="LAB1-PC01"),
+            "b": SimpleNamespace(ip="192.168.100.12", hostname="LAB1-PC02"),
+            "c": SimpleNamespace(ip="192.168.100.23", hostname="LAB2-PC01"),
+        }
+
+    def test_filter_by_ip_fragment(self):
+        from server.server_core import filter_clients_by_query
+        hasil = filter_clients_by_query(self._clients(), "100.23")
+        self.assertEqual(list(hasil.keys()), ["c"])
+
+    def test_filter_by_hostname_case_insensitive(self):
+        from server.server_core import filter_clients_by_query
+        hasil = filter_clients_by_query(self._clients(), "lab1")
+        self.assertEqual(sorted(hasil.keys()), ["a", "b"])
+
+    def test_filter_empty_query_returns_all(self):
+        from server.server_core import filter_clients_by_query
+        self.assertEqual(len(filter_clients_by_query(self._clients(), "")), 3)
+        self.assertEqual(len(filter_clients_by_query(self._clients(), "   ")), 3)
+
+    def test_filter_no_match_returns_empty(self):
+        from server.server_core import filter_clients_by_query
+        self.assertEqual(len(filter_clients_by_query(self._clients(), "10.99.99")), 0)
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])

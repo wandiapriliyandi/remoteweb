@@ -114,6 +114,16 @@ class UpdateHTTPHandler(http.server.BaseHTTPRequestHandler):
         # Mute logging console HTTP request bawaan
         pass
 
+def filter_clients_by_query(clients: Dict[str, "ClientSession"], query: str) -> Dict[str, "ClientSession"]:
+    """Saring daftar client berdasarkan potongan alamat IP atau nama PC (untuk kotak pencarian di GUI server)."""
+    q = (query or "").strip().lower()
+    if not q:
+        return dict(clients)
+    return {
+        cid: s for cid, s in clients.items()
+        if q in (getattr(s, "ip", "") or "").lower() or q in (getattr(s, "hostname", "") or "").lower()
+    }
+
 class RemoteServerEngine:
     def __init__(self, port: int = 8765):
         self.port = port
