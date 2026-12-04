@@ -74,8 +74,10 @@ class ClientApp(ctk.CTk):
         super().__init__()
 
         self.title("Client Agent - Remote Web Monitor & Filter")
-        self.geometry("640x520")
-        self.minsize(560, 460)
+        # Jendela diperlebar: pada lebar lama (640) tulisan header kanan
+        # ("Terhubung ke Server" + label IP & versi) terpotong di sisi kanan.
+        self.geometry("780x560")
+        self.minsize(740, 500)
 
         ico_file = get_asset_path('icon.ico')
         if ico_file and os.path.exists(ico_file):
