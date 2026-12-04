@@ -53,7 +53,9 @@ class ClientSession:
 http.server.ThreadingHTTPServer.allow_reuse_address = True
 
 class UpdateHTTPHandler(http.server.BaseHTTPRequestHandler):
-    """Handler HTTP sederhana untuk melayani download ClientAgent.exe ke client."""
+    """Handler HTTP untuk melayani download ClientAgent.exe ke client, dengan dukungan Range (resume unduhan)."""
+    protocol_version = "HTTP/1.1"
+
     def do_GET(self):
         exe_path = RemoteServerEngine.find_client_exe_path()
         if not exe_path or not os.path.exists(exe_path):
@@ -62,21 +64,43 @@ class UpdateHTTPHandler(http.server.BaseHTTPRequestHandler):
 
         try:
             file_size = os.path.getsize(exe_path)
-            self.send_response(200)
+
+            # Dukungan Range: client yang unduhannya putus bisa melanjutkan dari posisi terakhir
+            start = 0
+            status = 200
+            range_header = self.headers.get("Range")
+            if range_header and range_header.startswith("bytes="):
+                try:
+                    start = int(range_header[6:].split("-")[0] or 0)
+                    if 0 < start < file_size:
+                        status = 206
+                    else:
+                        start = 0
+                except Exception:
+                    start = 0
+
+            length = file_size - start
+            self.send_response(status)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Disposition", 'attachment; filename="ClientAgent.exe"')
-            self.send_header("Content-Length", str(file_size))
+            self.send_header("Accept-Ranges", "bytes")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{file_size - 1}/{file_size}")
+            self.send_header("Content-Length", str(length))
             self.end_headers()
 
             with open(exe_path, "rb") as f:
-                while True:
-                    chunk = f.read(64 * 1024)
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(64 * 1024, remaining))
                     if not chunk:
                         break
                     try:
                         self.wfile.write(chunk)
                     except (BrokenPipeError, ConnectionResetError):
                         break
+                    remaining -= len(chunk)
         except Exception as e:
             try:
                 self.send_error(500, f"Error: {e}")
@@ -258,7 +282,9 @@ class RemoteServerEngine:
                         elif status == "installing":
                             self.log(f"⚙️ [UPDATE] {client_session.hostname} sedang memasang file baru...")
                         elif status == "failed":
-                            self.log(f"❌ [UPDATE] {client_session.hostname} gagal mengunduh update.")
+                            detail = payload.get("detail", "")
+                            suffix = f" Penyebab: {detail}" if detail else ""
+                            self.log(f"❌ [UPDATE] {client_session.hostname} gagal mengunduh update.{suffix}")
                         
                         if self.on_clients_changed:
                             self._notify_clients_changed()

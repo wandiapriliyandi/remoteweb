@@ -9,6 +9,7 @@ import unittest
 import py_compile
 import tempfile
 import sqlite3
+import threading
 
 # Pastikan direktori root masuk sys.path
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -181,6 +182,56 @@ class TestGitHubUpdaterModule(unittest.TestCase):
             self.assertIn(res["source"], ("local", "github"))
         else:
             self.assertIsNotNone(res["error"])
+
+
+class TestUpdateDownloadResume(unittest.TestCase):
+    """Pengujian server file update (Range/resume) dan unduhan client yang bisa dilanjutkan."""
+
+    def setUp(self):
+        import http.server
+        from server.server_core import RemoteServerEngine, UpdateHTTPHandler
+        self._engine_cls = RemoteServerEngine
+        self._orig_find = RemoteServerEngine.find_client_exe_path
+        self.tmp = tempfile.mkdtemp()
+        self.dummy = os.path.join(self.tmp, "ClientAgent.exe")
+        self.content = b"MZ" + os.urandom(2 * 1024 * 1024)
+        with open(self.dummy, "wb") as f:
+            f.write(self.content)
+        RemoteServerEngine.find_client_exe_path = staticmethod(lambda: self.dummy)
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), UpdateHTTPHandler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        try:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+        except Exception:
+            pass
+        self._engine_cls.find_client_exe_path = self._orig_find
+
+    def test_range_request_returns_partial_content(self):
+        import urllib.request
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/ClientAgent.exe",
+            headers={"Range": "bytes=1000-"}
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            body = resp.read()
+            self.assertEqual(resp.status, 206)
+            self.assertEqual(len(body), len(self.content) - 1000)
+            self.assertEqual(body, self.content[1000:])
+
+    def test_client_download_resumes_from_partial_file(self):
+        from client.updater import download_file_with_progress
+        dest = os.path.join(self.tmp, "unduhan.exe")
+        with open(dest, "wb") as f:
+            f.write(self.content[:500000])
+        ok = download_file_with_progress(f"http://127.0.0.1:{self.port}/ClientAgent.exe", dest)
+        self.assertTrue(ok)
+        with open(dest, "rb") as f:
+            self.assertEqual(f.read(), self.content)
 
 
 def run_all_tests() -> bool:

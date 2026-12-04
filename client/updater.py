@@ -6,6 +6,9 @@ import urllib.request
 import subprocess
 from typing import Callable, Optional
 
+# Alasan kegagalan unduhan terakhir (diisi download_file_with_progress, dibaca perform_auto_update)
+LAST_DOWNLOAD_ERROR = ""
+
 def get_target_exe_path() -> str:
     """Mendapatkan path file ClientAgent.exe resmi di AppData atau executable aktif."""
     local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
@@ -19,30 +22,73 @@ def get_target_exe_path() -> str:
     dist_exe = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "dist", "ClientAgent.exe"))
     return dist_exe
 
+def _append_update_log(message: str):
+    """Catat kejadian update ke file log lokal agar penyebab gagal bisa diperiksa belakangan."""
+    try:
+        local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
+        log_dir = os.path.join(local_app_data, "RemotePCWebMonitor")
+        os.makedirs(log_dir, exist_ok=True)
+        import datetime
+        with open(os.path.join(log_dir, "client_update.log"), "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.datetime.now()}] {message}\n")
+    except Exception:
+        pass
+
 def download_file_with_progress(
     url: str,
     destination: str,
     on_progress: Optional[Callable[[int, int], None]] = None
 ) -> bool:
-    """Mengunduh file dari URL HTTP server lokal dengan indikator progres."""
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "RemoteWebMonitor-Updater/1.0"})
-        with urllib.request.urlopen(req, timeout=30) as response, open(destination, "wb") as out_file:
-            total_size = int(response.headers.get("Content-Length", 0))
-            downloaded = 0
-            chunk_size = 64 * 1024
+    """Mengunduh file dari URL HTTP server lokal dengan indikator progres.
 
-            while True:
-                chunk = response.read(chunk_size)
-                if not chunk:
-                    break
-                out_file.write(chunk)
-                downloaded += len(chunk)
-                if on_progress:
-                    on_progress(downloaded, total_size)
+    Bila file tujuan sudah berisi sebagian (sisa percobaan sebelumnya), unduhan
+    DILANJUTKAN dari posisi itu lewat header Range - bukan diulang dari nol.
+    File sebagian TIDAK dihapus saat gagal, supaya percobaan berikutnya bisa resume.
+    """
+    global LAST_DOWNLOAD_ERROR
+    LAST_DOWNLOAD_ERROR = ""
+
+    existing = os.path.getsize(destination) if os.path.exists(destination) else 0
+    headers = {"User-Agent": "RemoteWebMonitor-Updater/1.0"}
+    if existing > 0:
+        headers["Range"] = f"bytes={existing}-"
+
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=60) as response:
+            status = getattr(response, "status", 200)
+            if existing > 0 and status == 206:
+                mode = "ab"
+                downloaded = existing
+                total_size = 0
+                content_range = response.headers.get("Content-Range", "")
+                try:
+                    total_size = int(content_range.split("/")[-1])
+                except Exception:
+                    total_size = existing + int(response.headers.get("Content-Length", 0) or 0)
+            else:
+                mode = "wb"
+                downloaded = 0
+                total_size = int(response.headers.get("Content-Length", 0) or 0)
+
+            with open(destination, mode) as out_file:
+                while True:
+                    chunk = response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    out_file.write(chunk)
+                    downloaded += len(chunk)
+                    if on_progress:
+                        on_progress(downloaded, total_size)
+
+        # Koneksi tertutup rapi tapi isi belum lengkap = putus di tengah jalan
+        if total_size and downloaded < total_size:
+            LAST_DOWNLOAD_ERROR = f"Unduhan terputus di tengah jalan ({downloaded} dari {total_size} byte)."
+            return False
 
         # Validasi file hasil unduhan
         if not os.path.exists(destination) or os.path.getsize(destination) < 1024 * 1024:
+            LAST_DOWNLOAD_ERROR = "File hasil unduhan terlalu kecil / tidak lengkap."
             if os.path.exists(destination):
                 os.remove(destination)
             return False
@@ -51,17 +97,14 @@ def download_file_with_progress(
         with open(destination, "rb") as f:
             header = f.read(2)
             if header != b"MZ":
+                LAST_DOWNLOAD_ERROR = "File hasil unduhan bukan executable Windows (header MZ tidak ditemukan)."
                 os.remove(destination)
                 return False
 
         return True
     except Exception as e:
+        LAST_DOWNLOAD_ERROR = f"{type(e).__name__}: {e}"
         print(f"[UPDATER] Gagal mengunduh file: {e}")
-        if os.path.exists(destination):
-            try:
-                os.remove(destination)
-            except Exception:
-                pass
         return False
 
 def get_updater_exe_path() -> str:
@@ -107,12 +150,14 @@ def run_detached_updater_batch(new_exe_path: str, target_exe_path: str) -> bool:
 
 def perform_auto_update(
     download_url: str,
-    on_status: Optional[Callable[[str, int], None]] = None
+    on_status: Optional[Callable[..., None]] = None,
+    version: str = ""
 ) -> bool:
-    """Alur lengkap: unduh file baru, verifikasi, jalankan batch runner, lalu exit."""
+    """Alur lengkap: unduh file baru (maks 3 percobaan, resume antarpercobaan), verifikasi, jalankan batch runner, lalu exit."""
     target_exe = get_target_exe_path()
     temp_dir = os.environ.get("TEMP", os.path.expanduser(r"~\AppData\Local\Temp"))
-    new_exe = os.path.join(temp_dir, f"ClientAgent_dl_{int(time.time())}.exe")
+    # Nama file temp memuat versi agar sisa unduhan versi lain tidak tercampur
+    new_exe = os.path.join(temp_dir, f"ClientAgent_update_{version or 'baru'}.exe")
 
     if on_status:
         on_status("downloading", 0)
@@ -122,10 +167,22 @@ def perform_auto_update(
         if on_status:
             on_status("downloading", percent)
 
-    success = download_file_with_progress(download_url, new_exe, _progress_cb)
+    success = False
+    for attempt in range(1, 4):
+        success = download_file_with_progress(download_url, new_exe, _progress_cb)
+        if success:
+            break
+        _append_update_log(f"Percobaan unduh ke-{attempt} gagal: {LAST_DOWNLOAD_ERROR}")
+        if attempt < 3:
+            time.sleep(2)
+
     if not success:
+        _append_update_log(f"Update ke versi {version or '?'} GAGAL total: {LAST_DOWNLOAD_ERROR}")
         if on_status:
-            on_status("failed", 0)
+            try:
+                on_status("failed", 0, LAST_DOWNLOAD_ERROR)
+            except TypeError:
+                on_status("failed", 0)
         return False
 
     if on_status:
@@ -139,6 +196,8 @@ def perform_auto_update(
         return True
 
     if on_status:
-        on_status("failed", 0)
+        try:
+            on_status("failed", 0, "Gagal menjalankan Updater.exe penimpa file.")
+        except TypeError:
+            on_status("failed", 0)
     return False
-

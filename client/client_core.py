@@ -233,13 +233,13 @@ class ClientEngine:
 
     def _execute_auto_update(self, download_url: str, target_ver: str):
         """Menjalankan proses auto-update di thread terpisah dan melaporkan progres ke Server."""
-        def _on_status(status: str, percent: int):
+        def _on_status(status: str, percent: int, detail: str = ""):
             if status == "downloading":
                 self.log(f"📥 Mengunduh update: {percent}%")
             elif status == "installing":
                 self.log("⚙️ Mengganti file program dan merestart client...")
             elif status == "failed":
-                self.log("❌ Gagal memperbarui aplikasi dari server.")
+                self.log(f"❌ Gagal memperbarui aplikasi dari server. Penyebab: {detail or 'tidak diketahui'}")
                 self._is_updating = False
 
             # Laporkan ke Server Admin via WebSocket jika koneksi aktif
@@ -248,11 +248,12 @@ class ClientEngine:
                     "client_id": self.client_id,
                     "status": status,
                     "percent": percent,
-                    "version": target_ver
+                    "version": target_ver,
+                    "detail": detail
                 })
                 asyncio.run_coroutine_threadsafe(self._ws.send(msg), self._loop)
 
-        perform_auto_update(download_url, _on_status)
+        perform_auto_update(download_url, _on_status, version=target_ver)
 
     def _handle_power_action(self, action: str, delay: int = 5, reason: str = ""):
         """Mengeksekusi perintah shutdown, restart, atau cancel pada PC Client."""
