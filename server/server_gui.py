@@ -5,6 +5,7 @@ import shutil
 import tkinter as tk
 from tkinter import messagebox, filedialog
 import threading
+import time
 from typing import List, Optional, Dict, Any
 import customtkinter as ctk
 from PIL import Image

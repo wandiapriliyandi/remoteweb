@@ -20,15 +20,16 @@ Aplikasi ini terdiri dari dua program desktop berbasis Python:
 
 Tersedia file installer di dalam folder `dist/`:
 
-1. **`dist/Setup_Client.exe` (Disarankan untuk Komputer Target / Siswa / Karyawan)**:
+1. **`dist/Setup_Client_v<versi>.exe` (Disarankan untuk Komputer Target / Siswa / Karyawan)**:
    - **Khusus Client Agent saja** (tidak dicampur dengan Server Admin).
    - Pengguna target tidak akan melihat atau bisa mengakses dashboard server.
    - Bisa langsung mengisi IP Server Admin saat instalasi.
    - Otomatis mendaftarkan ke Windows Startup dan terminimalkan ke System Tray.
    - Mengemas file `Uninstall.exe` otomatis ke dalam menu Start.
 
-2. **`dist/Setup_RemoteMonitor.exe` (Installer Gabungan Admin)**:
-   - Master Installer Wizard serba guna dengan opsi memilih instalasi Server Admin atau Client Target.
+2. **`dist/Setup_Server_v<versi>.exe` (Khusus Komputer Server Admin / Pemantau)**:
+   - **Khusus Server Admin saja**: memasang dashboard pemantau, shortcut, dan `Uninstall.exe`.
+   - Nama file installer selalu memuat nomor versinya (misal `Setup_Server_v1.6.7.exe`) agar jelas versi mana yang dipasang.
 
 3. **`dist/Uninstall.exe` (Aplikasi Pencopotan / Uninstaller)**:
    - Menghapus aplikasi secara tuntas, menghentikan proses latar belakang, menghapus auto-start registry, dan membersihkan seluruh shortcut.
@@ -38,7 +39,7 @@ Tersedia file installer di dalam folder `dist/`:
 ## 🔄 Cara Memperbarui Fitur Client Otomatis (Auto-Update)
 
 Jika Anda merilis pembaruan fitur baru untuk Client:
-1. Simpan file `ClientAgent.exe` versi baru di folder `dist/` PC Server Admin.
+1. File `ClientAgent.exe` versi baru diambil server secara otomatis dari GitHub Releases terbaru. (Alternatif manual: simpan file `ClientAgent.exe` versi baru di folder `dist/` PC Server Admin atau di `%LOCALAPPDATA%\RemotePCWebMonitor\`.)
 2. Buka dashboard **Server Admin**.
 3. Di sudut kanan atas daftar client, klik tombol **"🚀 Perbarui Semua Client"** (atau klik tombol **"Update"** pada client tertentu).
 4. PC Server akan mengirimkan instruksi unduhan ke seluruh client via jaringan lokal (HTTP Port `8766`).
@@ -54,7 +55,7 @@ Jika Anda merilis pembaruan fitur baru untuk Client:
 Terdapat 3 cara mudah untuk menghapus aplikasi dari komputer:
 1. **Melalui Start Menu**: Buka Start Menu Windows > cari folder `RemotePCWebMonitor` > klik **"Copot Pemasangan (Uninstall)"**.
 2. **Melalui Pengaturan Windows**: Buka **Windows Settings > Apps > Installed Apps** (atau Control Panel) > cari `Remote PC Web Monitor` > klik **Uninstall**.
-3. **Melalui Installer**: Jalankan kembali file `Setup_Client.exe` atau `Setup_RemoteMonitor.exe`, sistem otomatis mendeteksi aplikasi sudah terpasang dan menampilkan tombol **"🗑️ Copot (Uninstall)"**.
+3. **Melalui Installer**: Jalankan kembali file `Setup_Client_v<versi>.exe` atau `Setup_Server_v<versi>.exe`, sistem otomatis mendeteksi aplikasi sudah terpasang dan menampilkan tombol **"🗑️ Copot (Uninstall)"**.
 
 ---
 

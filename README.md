@@ -42,7 +42,7 @@ python run_client.py
 Atau jalankan file executable `ClientAgent.exe`.
 
 ### 3. Memasang via Installer Wizard
-Jalankan file installer `Setup_RemoteMonitor.exe` untuk memilih peran komputer (Server Admin atau Client PC).
+Jalankan file installer khusus sesuai peran komputer: `Setup_Server_v<versi>.exe` untuk Server Admin, atau `Setup_Client_v<versi>.exe` untuk Client PC. Nama file installer selalu memuat nomor versinya.
 
 ---
 
