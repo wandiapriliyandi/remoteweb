@@ -55,6 +55,18 @@ class ClientEngine:
         self.on_connection_status: Optional[Callable[[bool], None]] = None
         self.on_activity_detected: Optional[Callable[[str, str, bool], None]] = None
 
+    @staticmethod
+    def get_local_ip() -> str:
+        """Mendapatkan alamat IP lokal PC client ini dalam jaringan WiFi/LAN."""
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            s.close()
+            return ip
+        except Exception:
+            return "127.0.0.1"
+
     def log(self, message: str):
         if self.on_log:
             try:
@@ -147,6 +159,7 @@ class ClientEngine:
                     reg_msg = create_message(TYPE_REGISTER, {
                         "client_id": self.client_id,
                         "hostname": self.hostname,
+                        "ip": self.get_local_ip(),
                         "rules_count": len(self.watcher.blocked_keywords),
                         "version": APP_VERSION
                     })

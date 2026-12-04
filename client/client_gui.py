@@ -168,13 +168,28 @@ class ClientApp(ctk.CTk):
         )
         lbl_ver.pack(side="left", padx=8)
 
+        # Kolom kanan header: status koneksi + alamat IP PC client ini sendiri
+        right_box = ctk.CTkFrame(header, fg_color="transparent")
+        right_box.pack(side="right", padx=16, pady=8)
+
         self.lbl_status = ctk.CTkLabel(
-            header,
+            right_box,
             text="● Menghubungkan...",
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color="#f59e0b"
         )
-        self.lbl_status.pack(side="right", padx=16, pady=12)
+        self.lbl_status.pack(anchor="e")
+
+        self.lbl_my_ip = ctk.CTkLabel(
+            right_box,
+            text=f"🖥️ IP PC Ini: {self.engine.get_local_ip()}",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#4ade80"
+        )
+        self.lbl_my_ip.pack(anchor="e")
+
+        # IP bisa berubah (pindah WiFi / DHCP), segarkan tampilannya berkala
+        self.after(30000, self._refresh_my_ip)
 
         # 2. Pengaturan Server & Auto-Start Card
         cfg_frame = ctk.CTkFrame(self, corner_radius=10)
@@ -380,6 +395,14 @@ class ClientApp(ctk.CTk):
             else:
                 self.switch_autostart.select()
                 messagebox.showerror("Gagal", "Gagal menonaktifkan auto-start di registry Windows.")
+
+    def _refresh_my_ip(self):
+        """Perbarui label alamat IP PC ini, lalu jadwalkan penyegaran berikutnya."""
+        try:
+            self.lbl_my_ip.configure(text=f"🖥️ IP PC Ini: {self.engine.get_local_ip()}")
+        except Exception:
+            pass
+        self.after(30000, self._refresh_my_ip)
 
     def _on_connection_change_threadsafe(self, is_online: bool):
         self.after(0, lambda: self._update_connection_badge(is_online))
