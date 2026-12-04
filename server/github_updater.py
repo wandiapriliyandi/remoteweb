@@ -2,9 +2,11 @@
 Memeriksa versi rilis terbaru di GitHub Releases dan memperbarui file executable ServerAdmin.exe secara otomatis.
 """
 import os
+import re
 import sys
 import time
 import json
+import hashlib
 import urllib.request
 import subprocess
 from typing import Callable, Optional, Dict, Any
@@ -13,6 +15,43 @@ from shared.protocol import APP_VERSION, is_newer_version
 
 GITHUB_REPO = "wandiapriliyandi/remoteweb"
 GITHUB_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+
+def _file_sha256(path: str) -> str:
+    """Hitung SHA-256 sebuah file (untuk verifikasi keutuhan hasil unduhan)."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def _parse_asset_digests(data: Dict[str, Any]) -> Dict[str, str]:
+    """Petakan nama aset rilis (huruf kecil) -> hash SHA-256 resmi dari GitHub API (field 'digest')."""
+    digests: Dict[str, str] = {}
+    for asset in data.get("assets", []) or []:
+        name = (asset.get("name") or "").lower()
+        digest = (asset.get("digest") or "").strip()
+        if name and digest.startswith("sha256:"):
+            digests[name] = digest.split(":", 1)[1].lower()
+    return digests
+
+def fetch_release_digests(tag: str) -> Dict[str, str]:
+    """Ambil hash SHA-256 resmi semua aset sebuah rilis dari GitHub API. {} bila gagal (verifikasi dilewati)."""
+    try:
+        tag = tag.strip()
+        if not tag.startswith("v"):
+            tag = f"v{tag}"
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/{tag}",
+            headers={
+                "User-Agent": "RemoteWebMonitor-Server-Updater/1.0",
+                "Accept": "application/vnd.github.v3+json"
+            }
+        )
+        with urllib.request.urlopen(req, timeout=10) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        return _parse_asset_digests(data)
+    except Exception:
+        return {}
 
 def get_server_exe_path() -> str:
     """Mendapatkan path file ServerAdmin.exe resmi di AppData atau executable aktif."""
@@ -38,6 +77,8 @@ def check_github_update() -> Dict[str, Any]:
         "current_version": APP_VERSION,
         "server_asset_url": None,
         "client_asset_url": None,
+        "server_asset_sha256": "",
+        "client_asset_sha256": "",
         "release_notes": "",
         "html_url": f"https://github.com/{GITHUB_REPO}/releases",
         "error": None
@@ -92,6 +133,10 @@ def check_github_update() -> Dict[str, Any]:
             elif name == "clientagent.exe":
                 result["client_asset_url"] = url
 
+        digests = _parse_asset_digests(data)
+        result["server_asset_sha256"] = digests.get("serveradmin.exe", "")
+        result["client_asset_sha256"] = digests.get("clientagent.exe", "")
+
         if not result["server_asset_url"]:
             result["server_asset_url"] = f"https://github.com/{GITHUB_REPO}/releases/download/v{tag_name}/ServerAdmin.exe"
 
@@ -143,18 +188,26 @@ def ensure_client_exe_available(
         result["error"] = f"Gagal menyiapkan folder cache: {e}"
         return result
 
-    if download_file_with_progress(download_url, cache_path, on_progress):
+    # Verifikasi hash resmi GitHub agar file master yang rusak tidak ikut tersebar ke semua client
+    expected_client_sha = info.get("client_asset_sha256") or fetch_release_digests(version).get("clientagent.exe", "")
+    if download_file_with_progress(download_url, cache_path, on_progress, expected_sha256=expected_client_sha):
         result.update({"path": cache_path, "version": version, "source": "github"})
     else:
-        result["error"] = "Gagal mengunduh ClientAgent.exe dari GitHub Releases. Periksa koneksi internet PC server."
+        result["error"] = "Gagal mengunduh ClientAgent.exe dari GitHub Releases (atau file tidak lolos verifikasi keutuhan). Periksa koneksi internet PC server."
     return result
 
 def download_file_with_progress(
     url: str,
     destination: str,
-    on_progress: Optional[Callable[[int, int], None]] = None
+    on_progress: Optional[Callable[[int, int], None]] = None,
+    expected_sha256: str = ""
 ) -> bool:
-    """Mengunduh file dari URL dengan callback progres."""
+    """Mengunduh file dari URL dengan callback progres + verifikasi keutuhan.
+
+    File DITOLAK bila: ukurannya kurang dari Content-Length (terpotong di jalan),
+    terlalu kecil, bukan executable Windows (MZ), atau SHA-256 tidak cocok dengan
+    hash resmi (bila expected_sha256 diberikan).
+    """
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "RemoteWebMonitor-Server-Updater/1.0"})
         with urllib.request.urlopen(req, timeout=60) as response, open(destination, "wb") as out_file:
@@ -171,6 +224,13 @@ def download_file_with_progress(
                 if on_progress:
                     on_progress(downloaded, total_size)
 
+        # Unduhan terpotong: koneksi tertutup sebelum isi lengkap
+        if total_size and downloaded < total_size:
+            print(f"[GH_UPDATER] Unduhan terpotong: {downloaded} dari {total_size} byte.")
+            if os.path.exists(destination):
+                os.remove(destination)
+            return False
+
         # Validasi file hasil unduhan
         if not os.path.exists(destination) or os.path.getsize(destination) < 1024 * 1024:
             if os.path.exists(destination):
@@ -180,6 +240,17 @@ def download_file_with_progress(
         # Cek header executable Windows (MZ)
         with open(destination, "rb") as f:
             if f.read(2) != b"MZ":
+                os.remove(destination)
+                return False
+
+        # Verifikasi SHA-256 terhadap hash resmi GitHub (bila tersedia)
+        if expected_sha256:
+            try:
+                actual = _file_sha256(destination)
+            except Exception:
+                actual = ""
+            if actual.lower() != expected_sha256.lower():
+                print("[GH_UPDATER] SHA-256 tidak cocok - file unduhan ditolak.")
                 os.remove(destination)
                 return False
 
@@ -252,7 +323,19 @@ def perform_server_update(
         if on_status:
             on_status("downloading", percent)
 
-    success = download_file_with_progress(download_url, new_exe, _progress_cb)
+    # Ambil hash resmi aset ServerAdmin.exe dari GitHub API (berdasarkan tag di URL unduhan)
+    expected_sha = ""
+    m = re.search(r"/download/v([^/]+)/", download_url or "")
+    if m:
+        expected_sha = fetch_release_digests(m.group(1)).get("serveradmin.exe", "")
+
+    success = False
+    for attempt in range(1, 4):
+        success = download_file_with_progress(download_url, new_exe, _progress_cb, expected_sha256=expected_sha)
+        if success:
+            break
+        if attempt < 3:
+            time.sleep(2)
     if not success:
         if on_status:
             on_status("failed", 0)

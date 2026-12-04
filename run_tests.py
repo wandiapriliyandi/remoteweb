@@ -350,6 +350,83 @@ class TestUpdateHashVerification(unittest.TestCase):
         self.assertTrue(gagal and "SHA-256" in gagal[0])
 
 
+class TestServerUpdaterVerification(unittest.TestCase):
+    """Pengunduh GitHub milik server: cek ukuran persis + verifikasi SHA-256 resmi."""
+
+    CONTENT = b"MZ" + b"\x07" * (2 * 1024 * 1024)
+
+    def setUp(self):
+        import http.server
+        content = self.CONTENT
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/truncated":
+                    # Umumkan ukuran lebih besar dari isi sebenarnya lalu putus
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(content) + 5000))
+                    self.end_headers()
+                    self.wfile.write(content)
+                    self.close_connection = True
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+
+            def log_message(self, format, *args):
+                pass
+
+        self.tmp = tempfile.mkdtemp()
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        try:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+        except Exception:
+            pass
+
+    def test_parse_asset_digests(self):
+        from server.github_updater import _parse_asset_digests
+        data = {"assets": [
+            {"name": "ServerAdmin.exe", "digest": "sha256:ABC123"},
+            {"name": "ClientAgent.exe", "digest": "sha256:def456"},
+            {"name": "Lainnya.exe", "digest": ""},
+        ]}
+        d = _parse_asset_digests(data)
+        self.assertEqual(d.get("serveradmin.exe"), "abc123")
+        self.assertEqual(d.get("clientagent.exe"), "def456")
+        self.assertNotIn("lainnya.exe", d)
+
+    def test_download_ok_with_correct_hash(self):
+        import hashlib
+        from server.github_updater import download_file_with_progress
+        dest = os.path.join(self.tmp, "ok.exe")
+        digest = hashlib.sha256(self.CONTENT).hexdigest()
+        self.assertTrue(download_file_with_progress(
+            f"http://127.0.0.1:{self.port}/ServerAdmin.exe", dest, expected_sha256=digest))
+        self.assertTrue(os.path.exists(dest))
+
+    def test_download_rejected_with_wrong_hash(self):
+        from server.github_updater import download_file_with_progress
+        dest = os.path.join(self.tmp, "bad.exe")
+        self.assertFalse(download_file_with_progress(
+            f"http://127.0.0.1:{self.port}/ServerAdmin.exe", dest, expected_sha256="0" * 64))
+        self.assertFalse(os.path.exists(dest))
+
+    def test_download_rejected_when_truncated(self):
+        from server.github_updater import download_file_with_progress
+        dest = os.path.join(self.tmp, "trunc.exe")
+        self.assertFalse(download_file_with_progress(
+            f"http://127.0.0.1:{self.port}/truncated", dest))
+        self.assertFalse(os.path.exists(dest))
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
