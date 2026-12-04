@@ -520,6 +520,19 @@ def run_client_gui():
     minimized_flags = {"--minimized", "-minimized", "/minimized", "--tray", "-tray", "--hidden", "-hidden", "-m"}
     start_minimized = any(flag in args for flag in minimized_flags)
 
+    # Penanda dari Updater: aplikasi baru saja diperbarui dan harus mulai di System Tray.
+    # (Updater kini meluncurkan ulang lewat explorer.exe tanpa argumen - persis cara
+    # ServerAdmin - jadi maksud --minimized disampaikan lewat file penanda ini.)
+    if not start_minimized:
+        try:
+            app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
+            flag_path = os.path.join(app_data, "RemotePCWebMonitor", "just_updated_minimized.flag")
+            if os.path.exists(flag_path):
+                start_minimized = True
+                os.remove(flag_path)
+        except Exception:
+            pass
+
     app = ClientApp(start_minimized=start_minimized)
     app.mainloop()
 

@@ -292,14 +292,16 @@ def download_file_with_progress(
         return False
 
 def get_updater_exe_path() -> str:
-    """Mendapatkan path ke executable Updater.exe mandiri."""
+    """Mendapatkan path ke executable Updater.exe mandiri.
+
+    Salinan terpasang di AppData SELALU disegarkan dari bundle aplikasi yang sedang
+    berjalan (sama seperti client.updater.get_updater_exe_path).
+    """
     import shutil
     app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser(r"~\AppData\Local"))
     inst_updater = os.path.join(app_data, "RemotePCWebMonitor", "Updater.exe")
-    if os.path.exists(inst_updater):
-        return inst_updater
 
-    # Salin dari bundle jika tersedia
+    # Segarkan salinan terpasang dari bundle
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         bundle_updater = os.path.join(sys._MEIPASS, "assets", "Updater.exe")
         if os.path.exists(bundle_updater):
@@ -308,7 +310,12 @@ def get_updater_exe_path() -> str:
                 shutil.copy2(bundle_updater, inst_updater)
                 return inst_updater
             except Exception:
+                if os.path.exists(inst_updater):
+                    return inst_updater
                 return bundle_updater
+
+    if os.path.exists(inst_updater):
+        return inst_updater
 
     local_updater = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "Updater.exe"))
     if os.path.exists(local_updater):

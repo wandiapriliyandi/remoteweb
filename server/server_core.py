@@ -408,14 +408,14 @@ class RemoteServerEngine:
     def broadcast_update(self, version: str = APP_VERSION, changelog: str = "") -> int:
         """Kirim perintah pembaruan versi ke SEMUA client yang online."""
         local_ip = self.get_local_ip()
-        download_url = f"http://{local_ip}:{self.http_port}/ClientAgent.exe"
+        download_url = self._github_client_url(version)
 
         payload = {
             "version": version,
             "download_url": download_url,
             "github_url": self._github_client_url(version),
             "changelog": changelog or f"Pembaruan fitur versi {version}",
-            "sha256": self._update_payload_sha256(version)
+            "sha256": ""
         }
         msg = create_message(TYPE_UPDATE_AVAILABLE, payload)
         self._broadcast(msg)
@@ -430,13 +430,13 @@ class RemoteServerEngine:
             return False
 
         local_ip = self.get_local_ip()
-        download_url = f"http://{local_ip}:{self.http_port}/ClientAgent.exe"
+        download_url = self._github_client_url(version)
         payload = {
             "version": version,
             "download_url": download_url,
             "github_url": self._github_client_url(version),
             "changelog": changelog or f"Pembaruan fitur versi {version}",
-            "sha256": self._update_payload_sha256(version)
+            "sha256": ""
         }
         msg = create_message(TYPE_UPDATE_AVAILABLE, payload)
         self._send_to_ws(session.websocket, msg)

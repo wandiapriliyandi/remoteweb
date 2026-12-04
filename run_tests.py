@@ -654,26 +654,46 @@ class TestUpdateLoopFix(unittest.TestCase):
         self.assertFalse(should_skip_update_attempt(cfg, "1.10.15", now=1000.0 + 1801))  # jendela lewat
         self.assertFalse(should_skip_update_attempt(cfg, "1.10.16", now=1100.0))  # versi lain
 
-    def test_payload_sha_prefers_official_digest(self):
+    def test_payload_update_pakai_url_github_tanpa_file_server(self):
+        # v1.11.16: server tidak lagi menyajikan file - payload menunjuk langsung ke
+        # GitHub dan pencocokan cukup nomor versi (sha256 kosong; client memverifikasi
+        # sendiri hash resmi dari GitHub API).
+        import json as _json
         from server.server_core import RemoteServerEngine
         engine = RemoteServerEngine()
+        captured = []
+        engine._broadcast = lambda msg: captured.append(msg)
+        engine.broadcast_update("1.11.16")
+        self.assertEqual(len(captured), 1)
+        payload = _json.loads(captured[0])["payload"]
+        self.assertEqual(payload["version"], "1.11.16")
+        self.assertEqual(payload["download_url"], payload["github_url"])
+        self.assertTrue(payload["download_url"].endswith("/v1.11.16/ClientAgent.exe"))
+        self.assertEqual(payload["sha256"], "")
+
+    def test_updater_exe_selalu_disegarkan_dari_bundle(self):
+        # Updater.exe terpasang yang basi WAJIB ditimpa salinan bundle aplikasi berjalan.
+        import sys as _sys
+        from unittest import mock
+        import client.updater as cu
         with tempfile.TemporaryDirectory() as td:
-            local_file = os.path.join(td, "ClientAgent.exe")
-            with open(local_file, "wb") as f:
-                f.write(b"STALE-LOCAL")
-            orig = RemoteServerEngine.find_client_exe_path
-            RemoteServerEngine.find_client_exe_path = staticmethod(lambda: local_file)
-            try:
-                engine._digest_cache = {"1.10.15": "officialhash"}
-                self.assertEqual(engine._update_payload_sha256("1.10.15"), "officialhash")
-                engine._digest_cache = {"1.10.15": ""}
-                import hashlib as _hl
-                self.assertEqual(
-                    engine._update_payload_sha256("1.10.15"),
-                    _hl.sha256(b"STALE-LOCAL").hexdigest()
-                )
-            finally:
-                RemoteServerEngine.find_client_exe_path = orig
+            appdata = os.path.join(td, "AppData")
+            inst_dir = os.path.join(appdata, "RemotePCWebMonitor")
+            os.makedirs(inst_dir)
+            inst = os.path.join(inst_dir, "Updater.exe")
+            with open(inst, "wb") as f:
+                f.write(b"OLD-UPDATER")
+            bundle_dir = os.path.join(td, "bundle")
+            os.makedirs(os.path.join(bundle_dir, "assets"))
+            with open(os.path.join(bundle_dir, "assets", "Updater.exe"), "wb") as f:
+                f.write(b"NEW-UPDATER")
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": appdata}), \
+                 mock.patch.object(_sys, "frozen", True, create=True), \
+                 mock.patch.object(_sys, "_MEIPASS", bundle_dir, create=True):
+                path = cu.get_updater_exe_path()
+            self.assertEqual(path, inst)
+            with open(inst, "rb") as f:
+                self.assertEqual(f.read(), b"NEW-UPDATER")
 
     def test_ensure_client_exe_stale_vs_matching(self):
         import hashlib as _hl

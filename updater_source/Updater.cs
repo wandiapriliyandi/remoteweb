@@ -133,27 +133,31 @@ namespace RemoteWebMonitor
                     }
                     catch { }
 
-                    // 5. Jalankan aplikasi baru
-                    // Jika ada argumen tambahan (seperti --minimized untuk ClientAgent)
-                    if (!string.IsNullOrEmpty(extraArgs))
+                    // 5. Jalankan aplikasi baru - SELALU lewat explorer.exe (shell Windows),
+                    // untuk client maupun server. Cabang lama client (jalan langsung dengan
+                    // argumen --minimized) mewarisi lingkungan proses Updater dan terbukti
+                    // gagal membuka aplikasi di beberapa PC lab (error Python DLL), sementara
+                    // jalur explorer ala ServerAdmin selalu mulus.
+                    // Argumen --minimized tidak bisa diteruskan lewat explorer, jadi ditulis
+                    // sebagai file penanda yang dibaca ClientAgent saat mulai.
+                    try
                     {
-                        ProcessStartInfo psi = new ProcessStartInfo();
-                        psi.FileName = targetFile;
-                        psi.Arguments = extraArgs;
-                        psi.WorkingDirectory = Path.GetDirectoryName(targetFile);
-                        psi.UseShellExecute = true;
-                        Process.Start(psi);
+                        if (!string.IsNullOrEmpty(extraArgs) && extraArgs.Contains("minimized"))
+                        {
+                            string flagDir = Path.Combine(
+                                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                "RemotePCWebMonitor");
+                            Directory.CreateDirectory(flagDir);
+                            File.WriteAllText(Path.Combine(flagDir, "just_updated_minimized.flag"), "1");
+                        }
                     }
-                    else
-                    {
-                        // Untuk ServerAdmin: Luncurkan via explorer.exe Windows Shell murni
-                        // Ini menjamin 100% proses baru di-spawn dari Desktop tanpa mewarisi memory leak apapun!
-                        ProcessStartInfo psi = new ProcessStartInfo();
-                        psi.FileName = "explorer.exe";
-                        psi.Arguments = "\"" + targetFile + "\"";
-                        psi.UseShellExecute = false;
-                        Process.Start(psi);
-                    }
+                    catch { }
+
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    psi.FileName = "explorer.exe";
+                    psi.Arguments = "\"" + targetFile + "\"";
+                    psi.UseShellExecute = false;
+                    Process.Start(psi);
                 }
             }
             catch { }
