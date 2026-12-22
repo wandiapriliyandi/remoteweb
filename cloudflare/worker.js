@@ -38,6 +38,22 @@ export class Hub {
   async rules() {
     return (await this.state.storage.get("rules")) || DEFAULT_RULES.slice();
   }
+  async clientRulesMap() {
+    return (await this.state.storage.get("client_rules")) || {};
+  }
+  async effectiveRules(clientId) {
+    const global = await this.rules();
+    const own = (await this.clientRulesMap())[clientId] || {};
+    const allow = new Set(own.allow || []);
+    const out = global.filter((r) => !allow.has(r));
+    for (const r of own.block || []) if (!out.includes(r)) out.push(r);
+    return out;
+  }
+  async pushRules(clientId) {
+    const rules = await this.effectiveRules(clientId);
+    this.sendTo(clientId, msg("UPDATE_RULES", { rules }));
+    return rules;
+  }
   async clientsMap() {
     return (await this.state.storage.get("clients")) || {};
   }
@@ -155,8 +171,8 @@ export class Hub {
         update_status: "", power_status: "", links_current: null, links_recent: [], links_at: "",
       });
       await this.state.storage.put("clients", clients);
-      const rules = await this.rules();
-      if (rules.length) ws.send(msg("UPDATE_RULES", { rules }));
+      const rules = await this.effectiveRules(cid);
+      ws.send(msg("UPDATE_RULES", { rules }));
       return;
     }
     const att = ws.deserializeAttachment() || {};
@@ -200,10 +216,14 @@ export class Hub {
       mode: "cloud",
       version: "cloudflare",
       rules: await this.rules(),
-      clients: Object.values(clients)
+      clients: await Promise.all(Object.values(clients)
         .filter((c) => online.has(c.client_id))
-        .map((c) => { const { history_live, ...rest } = c; return Object.assign({}, rest, { ip: c.ip === "Cloudflare" ? "" : (c.ip || "") }); })
-        .sort((a, b) => String(a.hostname).localeCompare(String(b.hostname))),
+        .map(async (c) => { const { history_live, ...rest } = c;
+          const own = (await this.clientRulesMap())[c.client_id] || { block: [], allow: [] };
+          return Object.assign({}, rest, { ip: c.ip === "Cloudflare" ? "" : (c.ip || ""),
+            own_block: own.block || [], own_allow: own.allow || [],
+            effective_rules: await this.effectiveRules(c.client_id) }); }))
+        .then((list) => list.sort((a, b) => String(a.hostname).localeCompare(String(b.hostname)))),
     };
   }
 
@@ -253,6 +273,16 @@ export class Hub {
       this.broadcast(msg("REQUEST_HISTORY", {}));
       return [true, ""];
     }
+    if (action === "set_client_rules") {
+      if (!clientId) return [false, "Pilih PC client dulu."];
+      const clean = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(","))
+        .map((x) => String(x).trim().toLowerCase()).filter(Boolean))].slice(0, 50);
+      const map = await this.clientRulesMap();
+      map[clientId] = { block: clean(data.block), allow: clean(data.allow) };
+      await this.state.storage.put("client_rules", map);
+      if (online.has(clientId)) await this.pushRules(clientId);
+      return [true, ""];
+    }
     if (action === "add_rule" || action === "remove_rule") {
       const rule = String(data.rule || "").trim().toLowerCase();
       if (!rule) return [false, "Aturannya kosong."];
@@ -265,7 +295,7 @@ export class Hub {
         rules = rules.filter((r) => r !== rule);
       }
       await this.state.storage.put("rules", rules);
-      this.broadcast(msg("UPDATE_RULES", { rules }));
+      for (const id of online) await this.pushRules(id);
       return [true, ""];
     }
     if (action === "update_all" || action === "update_client") {

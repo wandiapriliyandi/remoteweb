@@ -176,6 +176,12 @@ function clientCard(c,i){
       + '<div class="pc-body"><div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'
       + '<div class="url">IP lokal: '+esc(c.ip||"-")+(c.public_ip?' \u00B7 IP publik: '+esc(c.public_ip):"")+'</div>'+st+'</div>'
       + '<div style="margin-top:10px"><b>Link yang dibuka</b>'+linksHtml(c)+'</div>'
+      + '<div style="margin-top:12px"><b>Filter khusus PC ini</b>'
+      + '<div class="note">Aturan global tetap bawaan. Isi akses khusus untuk mengizinkan situs tertentu di PC ini saja, atau blokir tambahan khusus PC ini. Pisahkan dengan koma.</div>'
+      + '<div class="note" style="margin-top:6px">Berlaku sekarang: '+esc((c.effective_rules||[]).join(", ")||"-")+'</div>'
+      + '<input id="allow-'+esc(c.client_id)+'" placeholder="Akses khusus, mis. youtube" value="'+esc((c.own_allow||[]).join(", "))+'" style="width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text)">'
+      + '<input id="block-'+esc(c.client_id)+'" placeholder="Blokir tambahan, mis. detik.com" value="'+esc((c.own_block||[]).join(", "))+'" style="width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text)">'
+      + '<div class="row"><button class="primary" data-act="set_client_rules" data-id="'+esc(c.client_id)+'">Simpan Filter PC Ini</button></div></div>'
       + '<div class="row">'
       + '<button class="primary" data-act="request_links" data-id="'+esc(c.client_id)+'">Lihat Link Dibuka</button>'
       + '<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
@@ -263,7 +269,12 @@ document.addEventListener("click",function(ev){
   }
   var act=b.dataset.act; if(!act) return;
   var id=b.dataset.id;
-  if(act==="request_links"){
+  if(act==="set_client_rules"){
+    var allow=document.getElementById("allow-"+id).value;
+    var block=document.getElementById("block-"+id).value;
+    post({action:"set_client_rules",client_id:id,allow:allow,block:block},"Filter khusus PC disimpan.");
+  }
+  else if(act==="request_links"){
     post({action:"request_links",client_id:id},"Meminta link dari PC...").then(function(){
       setTimeout(refresh,1500); setTimeout(refresh,3500);
     });
