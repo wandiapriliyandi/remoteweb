@@ -24,6 +24,8 @@ from shared.protocol import (
     TYPE_BANNER_MESSAGE,
     TYPE_REQUEST_LINKS,
     TYPE_LINKS_RESULT,
+    TYPE_REQUEST_HISTORY,
+    TYPE_HISTORY_RESULT,
     create_message,
     parse_message,
     is_newer_version
@@ -400,6 +402,29 @@ class ClientEngine:
                                 "client_id": self.client_id, "current": current, "recent": recent})
                             await ws.send(reply)
                             self.log("🔗 Link yang dibuka dikirim atas permintaan Admin.")
+
+                        elif mtype == TYPE_REQUEST_HISTORY:
+                            entries = []
+                            try:
+                                hpath = self._history_path()
+                                if os.path.exists(hpath):
+                                    with open(hpath, "r", encoding="utf-8") as f:
+                                        lines = f.readlines()[-100:]
+                                    for line in lines:
+                                        try:
+                                            e = json.loads(line)
+                                            entries.append({
+                                                "time": e.get("time", ""), "browser": e.get("browser", ""),
+                                                "title": e.get("title", ""), "url": e.get("url", ""),
+                                                "blocked": bool(e.get("blocked")), "rule": e.get("rule", "")})
+                                        except Exception:
+                                            pass
+                            except Exception:
+                                pass
+                            await ws.send(create_message(TYPE_HISTORY_RESULT, {
+                                "client_id": self.client_id, "hostname": self.hostname,
+                                "entries": entries}))
+                            self.log(f"🕘 Riwayat terakhir ({len(entries)} entri) ditarik Admin.")
 
                         elif mtype == TYPE_POWER_ACTION:
                             action = payload.get("action", "").lower()

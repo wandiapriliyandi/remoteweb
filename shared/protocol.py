@@ -4,7 +4,7 @@ import uuid
 from typing import Any, Dict, List
 
 # Versi Aplikasi Saat Ini
-APP_VERSION = "1.11.33"
+APP_VERSION = "1.11.34"
 
 # Tipe Pesan Protokol
 TYPE_REGISTER = "REGISTER"                    # Client mendaftar dengan info hostname, IP, dan OS
@@ -21,6 +21,8 @@ TYPE_CLEANUP_RESULT = "CLEANUP_RESULT"        # Client melaporkan hasil pembersi
 TYPE_BANNER_MESSAGE = "BANNER_MESSAGE"        # Server mengirim pesan banner untuk ditampilkan di layar client
 TYPE_REQUEST_LINKS = "REQUEST_LINKS"          # Server/HP meminta link yang sedang dibuka client (sekali, atas permintaan)
 TYPE_LINKS_RESULT = "LINKS_RESULT"            # Client membalas link yang sedang dibuka + riwayat terakhir
+TYPE_REQUEST_HISTORY = "REQUEST_HISTORY"      # Server/HP menarik riwayat terakhir langsung dari client (sekali, atas permintaan)
+TYPE_HISTORY_RESULT = "HISTORY_RESULT"        # Client membalas riwayat terakhir dari file lokalnya
 
 def create_message(msg_type: str, payload: Dict[str, Any] = None) -> str:
     """Membuat format pesan JSON standar."""

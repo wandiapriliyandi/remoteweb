@@ -96,7 +96,13 @@ export class Hub {
     }
     if (url.pathname === "/api/state") return json(await this.webState());
     if (url.pathname === "/api/history") {
-      return json({ batches: (await this.state.storage.get("history")) || [] });
+      const online = this.onlineIds();
+      const clients = await this.clientsMap();
+      const live = Object.values(clients)
+        .filter((c) => online.has(c.client_id) && c.history_live_at)
+        .map((c) => ({ client_id: c.client_id, hostname: c.hostname,
+                       received_at: c.history_live_at, entries: c.history_live || [] }));
+      return json({ batches: (await this.state.storage.get("history")) || [], live });
     }
     if (url.pathname === "/api/action" && request.method === "POST") {
       let data = {};
@@ -150,6 +156,13 @@ export class Hub {
       c.links_current = payload.current || null;
       c.links_recent = Array.isArray(payload.recent) ? payload.recent.slice(0, 10) : [];
       c.links_at = new Date().toISOString();
+      clients[att.client_id] = c;
+      await this.state.storage.put("clients", clients);
+      return;
+    }
+    if (type === "HISTORY_RESULT") {
+      c.history_live = Array.isArray(payload.entries) ? payload.entries.slice(-100) : [];
+      c.history_live_at = new Date().toISOString();
       clients[att.client_id] = c;
       await this.state.storage.put("clients", clients);
       return;
@@ -219,6 +232,15 @@ export class Hub {
     }
     if (action === "request_links") {
       if (!this.sendTo(clientId, msg("REQUEST_LINKS", {}))) return [false, "PC itu sudah tidak terhubung."];
+      return [true, ""];
+    }
+    if (action === "request_history") {
+      if (clientId) {
+        if (!this.sendTo(clientId, msg("REQUEST_HISTORY", {}))) return [false, "PC itu sudah tidak terhubung."];
+        return [true, ""];
+      }
+      if (!online.size) return [false, "Belum ada PC client yang terhubung."];
+      this.broadcast(msg("REQUEST_HISTORY", {}));
       return [true, ""];
     }
     if (action === "add_rule" || action === "remove_rule") {

@@ -103,7 +103,7 @@ textarea:focus,select:focus{outline:2px solid var(--sky);outline-offset:1px}
   <h2>Riwayat</h2>
   <div class="card">
     <div class="row" style="margin-top:0"><button id="btnHistory" type="button">Lihat Riwayat Terakhir</button></div>
-    <div id="historyBox" class="note">Riwayat dicatat di file lokal tiap PC client, dikirim ke Cloudflare sekali malam bila ada isinya.</div>
+    <div id="historyBox" class="note">Ketuk tombol untuk menarik riwayat terakhir langsung dari PC client yang online. Kiriman malam 23.00 tetap jadi cadangan bila client offline.</div>
   </div>
 
   <h2>Situs dan Kata Terlarang</h2>
@@ -294,19 +294,30 @@ document.getElementById("bannerForm").addEventListener("submit",function(ev){
 document.getElementById("btnRefresh").addEventListener("click",refresh);
 document.getElementById("btnHistory").addEventListener("click",function(){
   var box=document.getElementById("historyBox");
-  box.textContent="Memuat riwayat...";
-  fetch("/api/history",{headers:authHeaders()}).then(function(r){return r.json();}).then(function(j){
-    var batches=j.batches||[];
-    if(!batches.length){ box.textContent="Belum ada riwayat terkirim dari PC client."; return; }
-    var html="";
-    batches.slice().reverse().forEach(function(b){
-      html+='<div style="margin-top:10px"><b>'+esc(b.hostname||b.client_id)+'</b> <span class="note">'+esc(b.received_at)+'</span></div>';
-      (b.entries||[]).slice(-50).forEach(function(e){
-        html+='<div class="note">'+esc(e.time||"")+" \u00B7 "+esc(e.browser||"")+" \u00B7 "+esc(e.title||e.raw||"")+(e.blocked?' <span class="blocked">DIBLOKIR</span>':"")+"</div>";
-      });
-    });
-    box.innerHTML=html;
-  }).catch(function(){ box.textContent="Riwayat tidak tersedia di jalur ini."; });
+  box.textContent="Menarik riwayat langsung dari PC client...";
+  function showHistory(){
+    fetch("/api/history",{headers:authHeaders()}).then(function(r){return r.json();}).then(function(j){
+      var live=j.live||[], batches=j.batches||[], html="";
+      function section(title,b){
+        var h='<div style="margin-top:12px"><b>'+esc(b.hostname||b.client_id)+'</b> <span class="note">'+esc(title)+" \u00B7 "+esc(b.received_at||"")+'</span></div>';
+        var entries=(b.entries||[]).slice(-50).reverse();
+        if(!entries.length) h+='<div class="note">Tidak ada entri riwayat.</div>';
+        entries.forEach(function(e){
+          var url=safeUrl(e.url);
+          h+='<div class="note">'+esc(e.time||"")+" \u00B7 "+esc(e.browser||"")+" \u00B7 "
+            +(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener" style="color:var(--sky)">'+esc(e.title||url)+'</a>':esc(e.title||e.raw||""))
+            +(e.blocked?' <span class="blocked">DIBLOKIR</span>':"")+"</div>";
+        });
+        return h;
+      }
+      live.forEach(function(b){ html+=section("langsung dari client",b); });
+      batches.slice().reverse().forEach(function(b){ html+=section("cadangan kiriman malam",b); });
+      box.innerHTML=html||"Belum ada riwayat dari PC client.";
+    }).catch(function(){ box.textContent="Riwayat tidak tersedia di jalur ini."; });
+  }
+  post({action:"request_history"},"Menarik riwayat dari PC client...").then(function(){
+    setTimeout(showHistory,1800);
+  }).catch(showHistory);
 });
 refresh();
 // Tanpa polling berkala: daftar dimuat saat dibuka, sesudah perintah, atau tombol Muat Ulang.
