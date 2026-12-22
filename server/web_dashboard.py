@@ -56,6 +56,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
 #toast{position:fixed;left:16px;right:16px;bottom:16px;background:#1e293b;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:none;z-index:9;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 #toast.show{display:block}
 .note{color:var(--muted);font-size:12.5px;margin-top:8px}
+.link-item{display:block;padding:10px 12px;margin-top:8px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none}
+.link-item:active{border-color:var(--sky)}
+.link-item .lt{font-weight:600;word-break:break-word}
+.link-item .lu{color:var(--sky);font-size:12.5px;word-break:break-all;margin-top:2px}
 textarea,select{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:15px;font-family:inherit}
 textarea{min-height:76px;resize:vertical}
 textarea:focus,select:focus{outline:2px solid var(--sky);outline-offset:1px}
@@ -133,6 +137,28 @@ function post(body, doneMsg){
     })
     .catch(function(){ toast("Tidak terhubung ke server PC."); });
 }
+function safeUrl(u){
+  u=String(u||"").trim();
+  if(!u) return "";
+  if(u.indexOf("URL: ")===0) u=u.slice(5).trim();
+  if(!/^https?:\/\//i.test(u)) u="https://"+u;
+  try{ var p=new URL(u); return (p.protocol==="http:"||p.protocol==="https:")?p.href:""; }catch(e){ return ""; }
+}
+function linkItem(e,label){
+  var url=safeUrl(e&&e.url);
+  var title=esc((e&&e.title)||url||"Tanpa judul");
+  var meta=esc([label,e&&e.browser,e&&e.time].filter(Boolean).join(" \u00B7 "));
+  if(!url) return '<div class="link-item"><div class="lt">'+title+'</div><div class="lu">'+meta+' \u00B7 alamat tidak terbaca</div></div>';
+  return '<a class="link-item" href="'+esc(url)+'" target="_blank" rel="noopener"><div class="lt">'+title+'</div><div class="lu">'+esc(url)+'</div>'+(meta?'<div class="note">'+meta+'</div>':"")+'</a>';
+}
+function linksHtml(c){
+  if(!c.links_at) return '<div class="note">Link belum diminta. Ketuk Lihat Link Dibuka.</div>';
+  var html="";
+  if(c.links_current) html+=linkItem(c.links_current,"Sedang dibuka");
+  else html+='<div class="note">Tidak ada jendela browser aktif saat diminta.</div>';
+  (c.links_recent||[]).forEach(function(e){ html+=linkItem(e,"Terakhir"); });
+  return html;
+}
 function clientCard(c,i){
   if(state && state.mode==="cloud"){
     var st="";
@@ -142,7 +168,9 @@ function clientCard(c,i){
       + '<span class="pc-meta">'+esc(c.ip||c.public_ip||"IP belum ada")+' \u00B7 v'+esc(c.version)+'</span></button>'
       + '<div class="pc-body"><div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'
       + '<div class="url">IP lokal: '+esc(c.ip||"-")+(c.public_ip?' \u00B7 IP publik: '+esc(c.public_ip):"")+'</div>'+st+'</div>'
+      + '<div style="margin-top:10px"><b>Link yang dibuka</b>'+linksHtml(c)+'</div>'
       + '<div class="row">'
+      + '<button class="primary" data-act="request_links" data-id="'+esc(c.client_id)+'">Lihat Link Dibuka</button>'
       + '<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
       + '<button data-act="force_close" data-mode="window" data-id="'+esc(c.client_id)+'">Tutup Jendela</button>'
       + '<button data-act="update_client" data-id="'+esc(c.client_id)+'">Perbarui</button>'
@@ -228,7 +256,12 @@ document.addEventListener("click",function(ev){
   }
   var act=b.dataset.act; if(!act) return;
   var id=b.dataset.id;
-  if(act==="force_close")
+  if(act==="request_links"){
+    post({action:"request_links",client_id:id},"Meminta link dari PC...").then(function(){
+      setTimeout(refresh,1500); setTimeout(refresh,3500);
+    });
+  }
+  else if(act==="force_close")
     post({action:"force_close",client_id:id,mode:b.dataset.mode},"Perintah tutup dikirim.");
   else if(act==="update_client" && confirm("Perbarui PC ini?"))
     post({action:"update_client",client_id:id},"Perintah update dikirim.");

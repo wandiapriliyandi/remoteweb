@@ -22,6 +22,8 @@ from shared.protocol import (
     TYPE_CLEANUP_CLIENT,
     TYPE_CLEANUP_RESULT,
     TYPE_BANNER_MESSAGE,
+    TYPE_REQUEST_LINKS,
+    TYPE_LINKS_RESULT,
     create_message,
     parse_message,
     is_newer_version
@@ -356,6 +358,38 @@ class ClientEngine:
                                         self.on_banner(text)
                                     except Exception:
                                         pass
+
+                        elif mtype == TYPE_REQUEST_LINKS:
+                            # Balasan sekali atas permintaan HP, bukan kiriman berkala.
+                            current = None
+                            try:
+                                res = self.watcher.inspect_once()
+                                if res:
+                                    bname, title, detected, blocked, rule = res
+                                    url = detected[5:] if detected.startswith("URL: ") else ""
+                                    current = {"browser": bname, "title": title, "url": url, "blocked": bool(blocked)}
+                            except Exception:
+                                pass
+                            recent = []
+                            try:
+                                hpath = self._history_path()
+                                if os.path.exists(hpath):
+                                    with open(hpath, "r", encoding="utf-8") as f:
+                                        lines = f.readlines()[-10:]
+                                    for line in reversed(lines):
+                                        try:
+                                            e = json.loads(line)
+                                            recent.append({"time": e.get("time",""), "browser": e.get("browser",""),
+                                                           "title": e.get("title",""), "url": e.get("url",""),
+                                                           "blocked": bool(e.get("blocked"))})
+                                        except Exception:
+                                            pass
+                            except Exception:
+                                pass
+                            reply = create_message(TYPE_LINKS_RESULT, {
+                                "client_id": self.client_id, "current": current, "recent": recent})
+                            await ws.send(reply)
+                            self.log("🔗 Link yang dibuka dikirim atas permintaan Admin.")
 
                         elif mtype == TYPE_POWER_ACTION:
                             action = payload.get("action", "").lower()

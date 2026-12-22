@@ -136,7 +136,7 @@ export class Hub {
         connected_at: new Date().toISOString(),
         current_browser: "", current_title: "", current_url: "",
         is_last_blocked: false, last_matched_rule: "", violation_count: 0,
-        update_status: "", power_status: "",
+        update_status: "", power_status: "", links_current: null, links_recent: [], links_at: "",
       });
       await this.state.storage.put("clients", clients);
       const rules = await this.rules();
@@ -146,6 +146,14 @@ export class Hub {
     const att = ws.deserializeAttachment() || {};
     const c = clients[att.client_id];
     if (!c) return;
+    if (type === "LINKS_RESULT") {
+      c.links_current = payload.current || null;
+      c.links_recent = Array.isArray(payload.recent) ? payload.recent.slice(0, 10) : [];
+      c.links_at = new Date().toISOString();
+      clients[att.client_id] = c;
+      await this.state.storage.put("clients", clients);
+      return;
+    }
     if (type === "URL_ACTIVITY") {
       // Client tidak mengirim status berkala ke Cloudflare; abaikan bila
       // client versi lama masih mengirimnya. Arah hub -> client saja,
@@ -207,6 +215,10 @@ export class Hub {
         return [true, ""];
       }
       if (!this.sendTo(clientId, bannerMsg)) return [false, "PC itu sudah tidak terhubung."];
+      return [true, ""];
+    }
+    if (action === "request_links") {
+      if (!this.sendTo(clientId, msg("REQUEST_LINKS", {}))) return [false, "PC itu sudah tidak terhubung."];
       return [true, ""];
     }
     if (action === "add_rule" || action === "remove_rule") {
