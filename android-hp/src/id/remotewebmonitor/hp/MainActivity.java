@@ -42,7 +42,7 @@ import java.nio.charset.StandardCharsets;
  * yang disajikan server PC di jaringan lokal (port 8766).
  */
 public class MainActivity extends Activity {
-    private static final String APP_VERSION = "1.2.12";
+    private static final String APP_VERSION = "1.2.13";
     private static final String UPDATE_URL =
             "https://raw.githubusercontent.com/wandiapriliyandi/apk-wandi/main/remoteweb/version.json";
 
@@ -304,6 +304,11 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 progress.setVisibility(View.GONE);
+                if (url != null && url.contains("remoteweb-hub")) {
+                    // Dashboard adalah akar: riwayat WebView dibersihkan supaya
+                    // Back tidak nyangkut ke halaman web/login lama.
+                    view.clearHistory();
+                }
                 view.evaluateJavascript(
                         "(document.body&&document.body.innerText.indexOf('Masukkan kode akses admin')>=0)?'login':'ok'",
                         value -> {
