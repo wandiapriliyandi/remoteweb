@@ -1,6 +1,7 @@
 name: Build APK HP
 on:
   push:
+    branches: [main]
     tags: ["apk-v*"]
   workflow_dispatch:
 permissions:
@@ -22,6 +23,7 @@ jobs:
         with:
           path: .signing/debug.keystore
           key: android-signing-keystore-v1
+          restore-keys: android-signing-keystore-
       - name: Bangun APK
         run: |
           set -euo pipefail
