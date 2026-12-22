@@ -42,7 +42,7 @@ import java.nio.charset.StandardCharsets;
  * yang disajikan server PC di jaringan lokal (port 8766).
  */
 public class MainActivity extends Activity {
-    private static final String APP_VERSION = "1.2.13";
+    private static final String APP_VERSION = "1.2.14";
     private static final String UPDATE_URL =
             "https://raw.githubusercontent.com/wandiapriliyandi/apk-wandi/main/remoteweb/version.json";
 
@@ -287,6 +287,14 @@ public class MainActivity extends Activity {
                 String url = request.getUrl() == null ? "" : request.getUrl().toString();
                 String host = prefs.getString("host", "");
                 if (url.startsWith(host) || url.contains("remoteweb-hub")) {
+                    // Sesi tetap tersimpan: navigasi hub tanpa token ditempeli
+                    // kode tersimpan, tidak pernah jatuh ke layar login.
+                    String token = prefs.getString("token", "");
+                    if (!token.trim().isEmpty() && !url.contains("token=")) {
+                        String sep = url.contains("?") ? "&" : "?";
+                        view.loadUrl(url + sep + "token=" + Uri.encode(token.trim()));
+                        return true;
+                    }
                     return false;
                 }
                 // Link history/link client dibuka di browser HP, bukan di
