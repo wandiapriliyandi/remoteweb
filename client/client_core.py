@@ -31,7 +31,7 @@ from client.browser_watcher import (
     close_entire_window,
     find_top_browser_window
 )
-from client.config import load_client_config, save_client_config
+from client.config import load_client_config, save_client_config, get_config_file
 from client.updater import perform_auto_update, should_skip_update_attempt, mark_update_attempt
 
 class ClientEngine:
@@ -89,15 +89,33 @@ class ClientEngine:
         else:
             self._safe_print(f"[CLIENT] {message}")
 
+    @property
+    def is_cloud(self) -> bool:
+        """True bila terhubung ke hub Cloudflare (wss://)."""
+        return (self.server_ip or "").strip().startswith("wss://")
+
+    def server_uri(self) -> str:
+        """Alamat koneksi: IP LAN biasa, atau URL wss:// penuh (hub Cloudflare).
+
+        Untuk Cloudflare, kolom alamat diisi URL penuh termasuk token, mis.
+        wss://remoteweb-hub.<subdomain>.workers.dev/client?token=...
+        Token tidak ditulis ke log.
+        """
+        target = (self.server_ip or "").strip()
+        if target.startswith("ws://") or target.startswith("wss://"):
+            return target
+        return f"ws://{target}:{self.server_port}"
+
     def update_server_target(self, ip: str, port: int = 8765):
-        """Memperbarui alamat IP dan Port target server."""
+        """Memperbarui alamat target server (IP LAN atau URL wss:// Cloudflare)."""
         self.server_ip = ip.strip()
         self.server_port = int(port)
         self.config["server_ip"] = self.server_ip
         self.config["server_port"] = self.server_port
         save_client_config(self.config)
         self._has_logged_connect = False
-        self.log(f"Alamat server diatur ke ws://{self.server_ip}:{self.server_port}")
+        shown = self.server_uri().split("?")[0]
+        self.log(f"Alamat server diatur ke {shown}")
 
     def start(self):
         if self.is_running:
@@ -109,6 +127,9 @@ class ClientEngine:
 
         net_thread = threading.Thread(target=self._run_network_loop, daemon=True)
         net_thread.start()
+
+        history_thread = threading.Thread(target=self._run_nightly_history, daemon=True)
+        history_thread.start()
 
     def _run_browser_watcher(self):
         """Loop pemantau jendela browser di PC client."""
@@ -126,8 +147,23 @@ class ClientEngine:
                     if self.on_activity_detected:
                         self.on_activity_detected(browser_name, title, is_blocked)
 
-                    # Kirim laporan ke server hanya jika judul berubah atau terblokir
+                    # History dicatat ke file lokal saja. Nanti malam file
+                    # itu di-post ke Cloudflare sekali, kalau ada isinya.
                     if title != last_reported_title or is_blocked:
+                        self._append_history({
+                            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                            "browser": browser_name,
+                            "title": title,
+                            "url": detected_info,
+                            "blocked": bool(is_blocked),
+                            "rule": matched_rule,
+                        })
+
+                    # Mode Cloudflare: client TIDAK mengirim status/aktivitas
+                    # berkala ke hub, cukup menunggu perintah dari server/HP.
+                    # Pemblokiran tetap jalan lokal. Laporan aktivitas hanya
+                    # untuk Server Admin LAN.
+                    if not self.is_cloud and (title != last_reported_title or is_blocked):
                         last_reported_title = title
                         if self.is_connected and self._ws and self._loop:
                             payload = {
@@ -144,6 +180,65 @@ class ClientEngine:
                 pass
             time.sleep(self.watcher.check_interval)
 
+    # -- History lokal, di-post sekali malam ---------------------------
+    def _history_path(self) -> str:
+        return os.path.join(os.path.dirname(get_config_file()), "history.jsonl")
+
+    def _append_history(self, entry: dict):
+        try:
+            with open(self._history_path(), "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+
+    def _history_post_url(self) -> str:
+        """URL post history dari alamat hub wss://.../client?token=..."""
+        uri = self.server_uri()
+        if not uri.startswith("wss://"):
+            return ""
+        base, _, query = uri[6:].partition("?")
+        host = base.split("/")[0]
+        return f"https://{host}/history?{query}&client_id={self.client_id}&hostname={self.hostname}"
+
+    def post_history_if_any(self) -> bool:
+        """Post file history ke Cloudflare sekali; kosong = tidak kirim apa-apa."""
+        url = self._history_post_url()
+        path = self._history_path()
+        if not url or not os.path.exists(path) or os.path.getsize(path) == 0:
+            return False
+        try:
+            import urllib.request
+            body = open(path, "rb").read()
+            req = urllib.request.Request(url, data=body, method="POST", headers={
+                "Content-Type": "application/x-ndjson",
+                "User-Agent": "Mozilla/5.0 RemoteWebMonitorClient",
+            })
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                if resp.status != 200:
+                    return False
+            os.remove(path)
+            self.log("🌙 History hari ini terkirim ke Cloudflare.")
+            return True
+        except Exception as e:
+            self.log(f"History belum terkirim ({e}), dicoba lagi malam berikutnya.")
+            return False
+
+    def _run_nightly_history(self):
+        """Sekali malam (23.00 waktu PC) post history kalau ada isinya.
+
+        Pengecekan jam ini lokal saja, bukan kiriman jaringan berkala.
+        """
+        last_post_date = ""
+        while self.is_running:
+            now = time.localtime()
+            today = time.strftime("%Y-%m-%d", now)
+            if now.tm_hour >= 23 and last_post_date != today:
+                if self.post_history_if_any():
+                    last_post_date = today
+                elif not os.path.exists(self._history_path()) or os.path.getsize(self._history_path()) == 0:
+                    last_post_date = today  # kosong, tidak ada yang dikirim
+            time.sleep(60)
+
     def _run_network_loop(self):
         """Event loop asyncio untuk koneksi WebSocket ke server."""
         self._loop = asyncio.new_event_loop()
@@ -153,16 +248,16 @@ class ClientEngine:
     async def _connect_loop(self):
         was_connected = False
         while self.is_running:
-            uri = f"ws://{self.server_ip}:{self.server_port}"
+            uri = self.server_uri()
             try:
-                async with websockets.connect(uri, ping_interval=20, ping_timeout=15) as ws:
+                async with websockets.connect(uri, ping_interval=None) as ws:  # tanpa heartbeat/keepalive
                     self._ws = ws
                     self.is_connected = True
                     was_connected = True
 
                     # Hanya log sekali saat status berubah menjadi terhubung
                     if not self._has_logged_connect:
-                        self.log("✅ Berhasil terhubung ke PC Server Admin.")
+                        self.log("✅ Berhasil terhubung ke server (LAN/Cloudflare).")
                         self._has_logged_connect = True
 
                     if self.on_connection_status:
@@ -256,8 +351,6 @@ class ClientEngine:
                             reason = payload.get("message", "Perintah dari Server Admin")
                             self._handle_power_action(action, delay, reason)
 
-                        elif mtype == TYPE_PING:
-                            await ws.send(create_message(TYPE_PONG))
 
             except (websockets.exceptions.ConnectionClosed, OSError, Exception):
                 self.is_connected = False
@@ -272,8 +365,9 @@ class ClientEngine:
                 if self.on_connection_status:
                     self.on_connection_status(False)
 
-            # Jeda sebelum mencoba reconnect
-            time.sleep(3)
+            # Hanya bila koneksi putus: coba sambung lagi sesudah jeda.
+            # Saat terhubung tidak ada cek/heartbeat berkala sama sekali.
+            time.sleep(30)
 
     def _execute_cleanup(self):
         """Membersihkan folder sisa _MEI & file unduhan update di Temp, lalu lapor hasilnya ke server."""

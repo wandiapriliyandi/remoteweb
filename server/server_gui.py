@@ -71,6 +71,7 @@ class ServerApp(ctk.CTk):
         self.engine = RemoteServerEngine(port=8765)
         self.engine.on_log = self._append_log_threadsafe
         self.engine.on_clients_changed = self._update_client_list_threadsafe
+        self.engine.on_rules_changed = self._rules_changed_from_web_threadsafe
 
         # Data aturan blokir
         self.rules: List[str] = load_blocked_domains()
@@ -101,7 +102,7 @@ class ServerApp(ctk.CTk):
         title_lbl.pack(side="left", padx=16, pady=12)
 
         local_ip = self.engine.get_local_ip()
-        ip_info = f"🟢 ws://{local_ip}:{self.engine.port} (v{APP_VERSION})"
+        ip_info = f"🟢 ws://{local_ip}:{self.engine.port}  ·  HP: http://{local_ip}:{self.engine.http_port}  (v{APP_VERSION})"
         self.lbl_server_info = ctk.CTkLabel(
             header,
             text=ip_info,
@@ -432,6 +433,16 @@ class ServerApp(ctk.CTk):
             save_blocked_domains(self.rules)
             self._broadcast_rules_action()
             self._append_log(f"Menghapus aturan: '{rule}' dan menyinkronkan ke client.")
+
+    def _rules_changed_from_web_threadsafe(self, rules):
+        """Aturan diubah dari HP: samakan daftar di GUI ini."""
+        def _apply():
+            self.rules = list(rules)
+            self._refresh_rules_ui()
+        try:
+            self.after(0, _apply)
+        except Exception:
+            pass
 
     def _broadcast_rules_action(self):
         self.engine.broadcast_rules(self.rules)

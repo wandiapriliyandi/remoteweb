@@ -1,6 +1,8 @@
 """WebSocket Server Engine untuk PC Server Admin dengan Layanan Auto-Update Lokal."""
 import asyncio
 import hashlib
+import ipaddress
+import secrets
 import http.server
 import json
 import os
@@ -31,8 +33,12 @@ from shared.protocol import (
 
 try:
     from server.history_db import add_history_entry
+    from server.web_dashboard import DASHBOARD_HTML
+    from server.storage import save_blocked_domains, get_config_file
 except (ImportError, ModuleNotFoundError):
     from history_db import add_history_entry
+    from web_dashboard import DASHBOARD_HTML
+    from storage import save_blocked_domains, get_config_file
 
 class ClientSession:
     """Menyimpan data sesi dan aktivitas live dari PC Client."""
@@ -55,11 +61,129 @@ class ClientSession:
 
 http.server.ThreadingHTTPServer.allow_reuse_address = True
 
+def get_or_create_web_token() -> str:
+    """Kode akses dashboard HP, dibuat sekali dan disimpan di folder konfigurasi server.
+
+    Wajib dipakai bila dashboard diakses lewat tunnel/publik (Cloudflare Tunnel
+    dan sejenisnya). Di jaringan lokal sendiri tidak diminta,
+    supaya pemakaian di rumah tetap tanpa ribet.
+    """
+    try:
+        token_path = os.path.join(os.path.dirname(get_config_file()), "web_token.txt")
+        if os.path.exists(token_path):
+            token = open(token_path, encoding="utf-8").read().strip()
+            if len(token) >= 16:
+                return token
+        token = secrets.token_urlsafe(24)
+        os.makedirs(os.path.dirname(token_path), exist_ok=True)
+        with open(token_path, "w", encoding="utf-8") as f:
+            f.write(token)
+        return token
+    except Exception:
+        return ""
+
+
 class UpdateHTTPHandler(http.server.BaseHTTPRequestHandler):
     """Handler HTTP untuk melayani download ClientAgent.exe ke client, dengan dukungan Range (resume unduhan)."""
     protocol_version = "HTTP/1.1"
 
+    # -- Dashboard HP -------------------------------------------------
+    def _send_json(self, obj, status=200):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _engine(self):
+        return getattr(self.server, "engine", None)
+
+    def _provided_token(self) -> str:
+        token = self.headers.get("X-Web-Token") or ""
+        if not token and "?" in self.path:
+            from urllib.parse import parse_qs, urlparse
+            token = (parse_qs(urlparse(self.path).query).get("token") or [""])[0]
+        return token.strip()
+
+    def _token_required(self) -> bool:
+        """Token wajib bila request datang lewat tunnel/proxy atau dari IP publik.
+
+        Cloudflare Tunnel meneruskan request dari localhost tapi selalu
+        menyertakan header Cf-Connecting-Ip, jadi jalur itu tetap terkunci.
+        Jaringan lokal (IP tidak global, tanpa header proxy) bebas token.
+        """
+        if self.headers.get("Cf-Connecting-Ip") or self.headers.get("X-Forwarded-For"):
+            return True
+        try:
+            return ipaddress.ip_address(self.client_address[0]).is_global
+        except Exception:
+            return True
+
+    def _authorized(self) -> bool:
+        if not self._token_required():
+            return True
+        expected = get_or_create_web_token()
+        return bool(expected) and secrets.compare_digest(self._provided_token(), expected)
+
+    def do_POST(self):
+        if self.path.split("?")[0] != "/api/action":
+            self.send_error(404)
+            return
+        if not self._authorized():
+            self._send_json({"ok": False, "error": "Kode akses salah atau belum diisi."}, 401)
+            return
+        engine = self._engine()
+        if engine is None:
+            self._send_json({"ok": False, "error": "Server belum siap."}, 503)
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            data = json.loads(self.rfile.read(length) or b"{}")
+        except Exception:
+            self._send_json({"ok": False, "error": "Data perintah tidak terbaca."}, 400)
+            return
+        ok, error = engine.handle_web_action(data)
+        self._send_json({"ok": ok, "error": error}, 200 if ok else 400)
+
     def do_GET(self):
+        path = self.path.split("?")[0]
+        if path in ("/", "/index.html"):
+            if not self._authorized():
+                body = ("<meta charset=utf-8><title>RemoteWebMonitor</title>"
+                        "<body style='font-family:sans-serif;padding:24px'>"
+                        "<h2>Kode akses dibutuhkan</h2><p>Dashboard ini diakses lewat "
+                        "tunnel/publik. Isi kode akses server di aplikasi HP "
+                        "(tampil di log Server Admin, tersimpan di web_token.txt).</p>"
+                        ).encode("utf-8")
+                self.send_response(401)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            body = DASHBOARD_HTML.replace("__WEB_TOKEN__", self._provided_token()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/api/state":
+            if not self._authorized():
+                self._send_json({"ok": False, "error": "Kode akses salah atau belum diisi."}, 401)
+                return
+            engine = self._engine()
+            if engine is None:
+                self._send_json({"ok": False, "error": "Server belum siap."}, 503)
+                return
+            self._send_json(engine.web_state())
+            return
+        if path != "/ClientAgent.exe":
+            self.send_error(404)
+            return
         exe_path = RemoteServerEngine.find_client_exe_path()
         if not exe_path or not os.path.exists(exe_path):
             self.send_error(404, "File ClientAgent.exe tidak ditemukan di server.")
@@ -142,6 +266,7 @@ class RemoteServerEngine:
         self.on_log: Optional[Callable[[str], None]] = None
         self.on_clients_changed: Optional[Callable[[], None]] = None
         self.on_activity_received: Optional[Callable[[str, dict], None]] = None
+        self.on_rules_changed: Optional[Callable[[List[str]], None]] = None
 
     @staticmethod
     def _safe_print(text: str):
@@ -214,9 +339,11 @@ class RemoteServerEngine:
         """Memulai layanan file HTTP lokal untuk mendistribusikan file update ClientAgent.exe."""
         try:
             self._httpd = http.server.ThreadingHTTPServer((host, self.http_port), UpdateHTTPHandler)
+            self._httpd.engine = self
             threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
             local_ip = self.get_local_ip()
-            self.log(f"Layanan Update Client aktif di http://{local_ip}:{self.http_port}/ClientAgent.exe")
+            self.log(f"Kontrol dari HP aktif di http://{local_ip}:{self.http_port}/ (buka alamat ini di aplikasi HP)")
+            self.log(f"Kode akses HP untuk tunnel/publik: {get_or_create_web_token()} (jaringan lokal tidak perlu kode)")
         except Exception as e:
             self.log(f"Peringatan: Gagal menjalankan HTTP update server di port {self.http_port}: {e}")
 
@@ -283,7 +410,7 @@ class RemoteServerEngine:
                             args=(
                                 client_session.client_id,
                                 client_session.hostname,
-                                client_session.remote_ip,
+                                client_session.ip,
                                 client_session.current_browser,
                                 client_session.current_title,
                                 client_session.current_url,
@@ -323,8 +450,6 @@ class RemoteServerEngine:
                             f"{payload.get('files_deleted', 0)} file sisa update terhapus{suffix}."
                         )
 
-                elif mtype == TYPE_PING:
-                    await websocket.send(create_message(TYPE_PONG))
 
         except websockets.exceptions.ConnectionClosed:
             pass
@@ -339,6 +464,95 @@ class RemoteServerEngine:
                     self.log(f"🔴 PC Client Terputus: {hname} ({remote_ip})")
                     if self.on_clients_changed:
                         self._notify_clients_changed()
+
+    def web_state(self) -> dict:
+        """Keadaan server untuk dashboard HP."""
+        return {
+            "mode": "lan",
+            "version": APP_VERSION,
+            "rules": list(self.active_rules),
+            "clients": [
+                {
+                    "client_id": c.client_id,
+                    "hostname": c.hostname,
+                    "ip": c.ip,
+                    "version": c.version,
+                    "connected_at": c.connected_at,
+                    "current_browser": c.current_browser,
+                    "current_title": c.current_title,
+                    "current_url": c.current_url,
+                    "is_last_blocked": c.is_last_blocked,
+                    "last_matched_rule": c.last_matched_rule,
+                    "violation_count": c.violation_count,
+                    "update_status": c.update_status,
+                    "power_status": c.power_status,
+                }
+                for c in self.clients.values()
+            ],
+        }
+
+    def handle_web_action(self, data: dict):
+        """Jalankan perintah dari dashboard HP. Balik (berhasil, pesan_error)."""
+        action = str(data.get("action") or "")
+        client_id = str(data.get("client_id") or "")
+        power = str(data.get("power") or "")
+        if action == "force_close":
+            if client_id not in self.clients:
+                return False, "PC itu sudah tidak terhubung."
+            self.send_force_close_to_client(client_id, mode="window" if data.get("mode") == "window" else "tab")
+            return True, ""
+        if action in ("power", "power_all"):
+            if power not in ("shutdown", "restart", "cancel"):
+                return False, "Perintah daya tidak dikenal."
+            if action == "power_all":
+                if not self.clients:
+                    return False, "Belum ada PC client yang terhubung."
+                self.broadcast_power_command(power, delay=5)
+                return True, ""
+            if not self.send_power_command(client_id, power, delay=5):
+                return False, "PC itu sudah tidak terhubung."
+            return True, ""
+        if action in ("add_rule", "remove_rule"):
+            rule = str(data.get("rule") or "").strip().lower()
+            if not rule:
+                return False, "Aturannya kosong."
+            rules = list(self.active_rules)
+            if action == "add_rule":
+                if rule in rules:
+                    return False, f"Aturan '{rule}' sudah ada."
+                rules.append(rule)
+            else:
+                if rule not in rules:
+                    return False, f"Aturan '{rule}' tidak ada."
+                rules.remove(rule)
+            save_blocked_domains(rules)
+            self.broadcast_rules(rules)
+            if self.on_rules_changed:
+                try:
+                    self.on_rules_changed(list(rules))
+                except Exception:
+                    pass
+            self.log(f"Aturan diubah dari HP: {action} '{rule}'.")
+            return True, ""
+        if action == "update_all":
+            if not self.clients:
+                return False, "Belum ada PC client yang terhubung."
+            self.broadcast_update()
+            return True, ""
+        if action == "update_client":
+            if not self.update_single_client(client_id):
+                return False, "PC itu sudah tidak terhubung."
+            return True, ""
+        if action == "cleanup_all":
+            if not self.clients:
+                return False, "Belum ada PC client yang terhubung."
+            self.broadcast_cleanup()
+            return True, ""
+        if action == "cleanup_client":
+            if not self.send_cleanup_to_client(client_id):
+                return False, "PC itu sudah tidak terhubung."
+            return True, ""
+        return False, "Perintah tidak dikenal."
 
     def broadcast_rules(self, rules: List[str]):
         """Kirim daftar aturan kata kunci/domain terbaru ke SEMUA client."""

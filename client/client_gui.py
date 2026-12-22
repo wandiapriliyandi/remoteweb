@@ -202,10 +202,10 @@ class ClientApp(ctk.CTk):
         row1 = ctk.CTkFrame(cfg_frame, fg_color="transparent")
         row1.pack(fill="x", padx=12, pady=(10, 6))
 
-        lbl_ip = ctk.CTkLabel(row1, text="IP Server Admin:", font=ctk.CTkFont(size=13))
+        lbl_ip = ctk.CTkLabel(row1, text="Alamat Server:", font=ctk.CTkFont(size=13))
         lbl_ip.pack(side="left", padx=(0, 6))
 
-        self.entry_ip = ctk.CTkEntry(row1, width=160, font=ctk.CTkFont(size=13))
+        self.entry_ip = ctk.CTkEntry(row1, width=340, font=ctk.CTkFont(size=13))
         self.entry_ip.insert(0, self.engine.server_ip)
         self.entry_ip.pack(side="left", padx=(0, 10))
 
@@ -218,7 +218,7 @@ class ClientApp(ctk.CTk):
 
         btn_save_ip = ctk.CTkButton(
             row1,
-            text="Terapkan IP",
+            text="Terapkan",
             width=100,
             command=self._apply_server_ip,
             fg_color="#2563eb",
@@ -441,7 +441,7 @@ class ClientApp(ctk.CTk):
         ip = self.entry_ip.get().strip()
         port_str = self.entry_port.get().strip()
         if not ip:
-            messagebox.showwarning("Peringatan", "Alamat IP server tidak boleh kosong.")
+            messagebox.showwarning("Peringatan", "Alamat server tidak boleh kosong. Isi IP server LAN, atau URL wss:// hub Cloudflare termasuk tokennya.")
             return
         try:
             port = int(port_str)
@@ -450,7 +450,7 @@ class ClientApp(ctk.CTk):
             return
 
         self.engine.update_server_target(ip, port)
-        messagebox.showinfo("Berhasil", f"Target server diatur ke {ip}:{port}")
+        messagebox.showinfo("Berhasil", "Target server diterapkan. Status koneksi di atas akan berubah bila berhasil terhubung.")
 
     def _refresh_autostart_switch(self):
         """Samakan tampilan switch dengan keadaan registry + pilihan pengguna."""

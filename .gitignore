@@ -19,3 +19,6 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
+
+# Token hub Cloudflare lokal, jangan di-commit
+cloudflare/tokens.local.json

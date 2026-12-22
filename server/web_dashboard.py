@@ -1,0 +1,236 @@
+"""Dashboard web untuk kontrol Server Admin dari HP (disajikan di port HTTP server).
+
+Halaman ini yang dibuka aplikasi RemoteWebMonitor HP. Tanpa autentikasi,
+sama seperti protokol client yang ada: hanya untuk jaringan lokal (LAN/WiFi).
+"""
+
+DASHBOARD_HTML = r"""<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RemoteWebMonitor</title>
+<style>
+:root{--bg:#0b1220;--panel:#111c30;--panel2:#16233c;--line:#22334f;--text:#e8eef7;--muted:#93a5bd;--sky:#38bdf8;--green:#4ade80;--red:#f87171;--amber:#fbbf24}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.45}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 16px 10px;z-index:5}
+h1{font-size:19px;margin:0;letter-spacing:.2px}
+h1 .shield{color:var(--sky)}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:6px;vertical-align:1px}
+.dot.off{background:var(--red)}
+main{padding:14px 16px 40px;max-width:760px;margin:0 auto}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);margin:22px 0 10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.pc-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.pc-name{font-weight:700;font-size:16px;word-break:break-word}
+.pc-meta{color:var(--muted);font-size:12.5px;white-space:nowrap}
+.activity{margin-top:8px;background:var(--panel2);border-radius:10px;padding:10px 12px}
+.activity .browser{color:var(--sky);font-size:12.5px;font-weight:600}
+.activity .title{margin-top:2px;word-break:break-word}
+.activity .url{color:var(--muted);font-size:12.5px;word-break:break-all;margin-top:2px}
+.blocked{color:var(--red);font-weight:700;font-size:12.5px;margin-top:6px}
+.status-line{color:var(--amber);font-size:12.5px;margin-top:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;cursor:pointer;min-height:44px}
+button:active{transform:translateY(1px)}
+button.primary{background:#0369a1;border-color:#0369a1;color:#fff}
+button.danger{background:#7f1d1d;border-color:#991b1b;color:#fecaca}
+button.warn{background:#713f12;border-color:#854d0e;color:#fde68a}
+button:disabled{opacity:.5;cursor:not-allowed}
+.empty{border:1px dashed var(--line);border-radius:14px;padding:26px 16px;text-align:center;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:7px 8px 7px 14px;font-weight:600}
+.chip button{min-height:32px;padding:2px 10px;border-radius:999px;background:#7f1d1d;border-color:#991b1b;color:#fecaca;font-size:13px}
+.addrule{display:flex;gap:8px;margin-top:12px}
+.addrule input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:15px}
+.addrule input:focus{outline:2px solid var(--sky);outline-offset:1px}
+#toast{position:fixed;left:16px;right:16px;bottom:16px;background:#1e293b;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:none;z-index:9;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#toast.show{display:block}
+.note{color:var(--muted);font-size:12.5px;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="shield">&#128737;</span> RemoteWebMonitor</h1>
+  <div class="sub"><span id="connDot" class="dot off"></span><span id="connText">Menghubungkan ke server PC...</span></div>
+</header>
+<main>
+  <h2>PC Terhubung</h2>
+  <div class="row" style="margin:0 0 12px"><button id="btnRefresh" type="button">Muat Ulang Daftar</button></div>
+  <div id="clients"><div class="empty">Memuat daftar PC...</div></div>
+
+  <h2>Semua PC</h2>
+  <div class="card">
+    <div class="row" style="margin-top:0">
+      <button class="warn" data-all="update_all">Perbarui Semua Client</button>
+      <button data-all="cleanup_all">Bersihkan Sisa Update</button>
+      <button class="danger" data-all="power_all_shutdown">Matikan Semua</button>
+      <button class="danger" data-all="power_all_restart">Restart Semua</button>
+      <button data-all="power_all_cancel">Batalkan Matikan/Restart</button>
+    </div>
+    <div class="note">Perintah daya berlaku 5 detik setelah dikirim, masih bisa dibatalkan.</div>
+  </div>
+
+  <h2>Riwayat</h2>
+  <div class="card">
+    <div class="row" style="margin-top:0"><button id="btnHistory" type="button">Lihat Riwayat Terakhir</button></div>
+    <div id="historyBox" class="note">Riwayat dicatat di file lokal tiap PC client, dikirim ke Cloudflare sekali malam bila ada isinya.</div>
+  </div>
+
+  <h2>Situs dan Kata Terlarang</h2>
+  <div class="card">
+    <div id="rules" class="chips"></div>
+    <form class="addrule" id="addRuleForm">
+      <input id="ruleInput" type="text" placeholder="Contoh: youtube" autocomplete="off" aria-label="Kata kunci atau situs terlarang">
+      <button class="primary" type="submit">Tambah</button>
+    </form>
+    <div class="note">Perubahan langsung dikirim ke semua PC client.</div>
+  </div>
+</main>
+<div id="toast" role="status"></div>
+<script>
+"use strict";
+var WEB_TOKEN="__WEB_TOKEN__";
+function authHeaders(extra){var h=extra||{}; if(WEB_TOKEN) h["X-Web-Token"]=WEB_TOKEN; return h;}
+var state = null;
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function toast(msg){
+  var t=document.getElementById("toast"); t.textContent=msg; t.className="show";
+  clearTimeout(t._h); t._h=setTimeout(function(){t.className="";},3400);
+}
+function post(body, doneMsg){
+  return fetch("/api/action",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)})
+    .then(function(r){return r.json();})
+    .then(function(j){
+      if(j.ok){ toast(doneMsg); refresh(); }
+      else { toast(j.error||"Perintah gagal dikirim."); }
+    })
+    .catch(function(){ toast("Tidak terhubung ke server PC."); });
+}
+function clientCard(c){
+  if(state && state.mode==="cloud"){
+    var st="";
+    if(c.update_status) st='<div class="status-line">'+esc(c.update_status)+'</div>';
+    return '<div class="card">'
+      + '<div class="pc-top"><div class="pc-name">'+esc(c.hostname)+'</div>'
+      + '<div class="pc-meta">online \u00B7 v'+esc(c.version)+'</div></div>'
+      + '<div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'+st+'</div>'
+      + '<div class="row">'
+      + '<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
+      + '<button data-act="force_close" data-mode="window" data-id="'+esc(c.client_id)+'">Tutup Jendela</button>'
+      + '<button data-act="update_client" data-id="'+esc(c.client_id)+'">Perbarui</button>'
+      + '<button data-act="cleanup_client" data-id="'+esc(c.client_id)+'">Bersihkan</button>'
+      + '<button class="danger" data-act="power" data-power="shutdown" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Matikan</button>'
+      + '<button class="danger" data-act="power" data-power="restart" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Restart</button>'
+      + '<button data-act="power" data-power="cancel" data-id="'+esc(c.client_id)+'">Batalkan</button>'
+      + '</div></div>';
+  }
+  var blocked = c.is_last_blocked ? '<div class="blocked">Terakhir diblokir'+(c.last_matched_rule?": "+esc(c.last_matched_rule):"")+'</div>' : "";
+  var status = "";
+  if(c.update_status) status += '<div class="status-line">Update: '+esc(c.update_status)+'</div>';
+  if(c.power_status) status += '<div class="status-line">'+esc(c.power_status)+'</div>';
+  return '<div class="card">'
+    + '<div class="pc-top"><div class="pc-name">'+esc(c.hostname)+'</div>'
+    + '<div class="pc-meta">'+esc(c.ip)+' &middot; v'+esc(c.version)+'</div></div>'
+    + '<div class="activity"><div class="browser">'+esc(c.current_browser||"Tidak aktif")+'</div>'
+    + '<div class="title">'+esc(c.current_title||"Belum ada aktivitas")+'</div>'
+    + (c.current_url?'<div class="url">'+esc(c.current_url)+'</div>':"")
+    + blocked + status + '</div>'
+    + '<div class="row">'
+    + '<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
+    + '<button data-act="force_close" data-mode="window" data-id="'+esc(c.client_id)+'">Tutup Jendela</button>'
+    + '<button data-act="update_client" data-id="'+esc(c.client_id)+'">Perbarui</button>'
+    + '<button data-act="cleanup_client" data-id="'+esc(c.client_id)+'">Bersihkan</button>'
+    + '<button class="danger" data-act="power" data-power="shutdown" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Matikan</button>'
+    + '<button class="danger" data-act="power" data-power="restart" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Restart</button>'
+    + '<button data-act="power" data-power="cancel" data-id="'+esc(c.client_id)+'">Batalkan</button>'
+    + '</div></div>';
+}
+function render(){
+  var dot=document.getElementById("connDot"), txt=document.getElementById("connText");
+  if(!state){ dot.className="dot off"; txt.textContent="Tidak terhubung ke server PC. Periksa WiFi yang sama, lalu muat ulang."; return; }
+  dot.className="dot";
+  txt.textContent = state.mode==="cloud"
+    ? "Terhubung ke hub Cloudflare \u00B7 "+state.clients.length+" PC client online"
+    : "Terhubung ke server PC v"+state.version+" \u00B7 "+state.clients.length+" PC client online";
+  var box=document.getElementById("clients");
+  box.innerHTML = state.clients.length ? state.clients.map(clientCard).join("")
+    : '<div class="empty">Belum ada PC client yang terhubung.<br>Pastikan ClientAgent berjalan di PC target dan WiFi/LAN-nya sama.</div>';
+  var rules=document.getElementById("rules");
+  rules.innerHTML = state.rules.length ? state.rules.map(function(r){
+      return '<span class="chip">'+esc(r)+'<button data-rule="'+esc(r)+'" aria-label="Hapus '+esc(r)+'">Hapus</button></span>';
+    }).join("") : '<span class="note">Belum ada aturan.</span>';
+}
+function refresh(){
+  fetch("/api/state",{headers:authHeaders()}).then(function(r){return r.json();})
+    .then(function(j){ state=j; render(); })
+    .catch(function(){ state=null; render(); });
+}
+document.addEventListener("click",function(ev){
+  var b=ev.target.closest("button"); if(!b) return;
+  if(b.dataset.rule){
+    if(confirm('Hapus aturan "'+b.dataset.rule+'" dari semua PC?'))
+      post({action:"remove_rule",rule:b.dataset.rule},"Aturan dihapus dan dikirim ke semua PC.");
+    return;
+  }
+  if(b.dataset.all){
+    var a=b.dataset.all;
+    if(a==="update_all" && confirm("Perbarui semua PC client ke versi server ini?"))
+      post({action:"update_all"},"Perintah update dikirim ke semua PC.");
+    else if(a==="cleanup_all")
+      post({action:"cleanup_all"},"Perintah bersih-bersih dikirim ke semua PC.");
+    else if(a.indexOf("power_all_")===0){
+      var p=a.replace("power_all_","");
+      var label=p==="shutdown"?"Matikan":(p==="restart"?"Restart":"Batalkan matikan/restart");
+      if(p==="cancel" || confirm(label+" SEMUA PC client?"))
+        post({action:"power_all",power:p},"Perintah "+label.toLowerCase()+" dikirim ke semua PC.");
+    }
+    return;
+  }
+  var act=b.dataset.act; if(!act) return;
+  var id=b.dataset.id;
+  if(act==="force_close")
+    post({action:"force_close",client_id:id,mode:b.dataset.mode},"Perintah tutup dikirim.");
+  else if(act==="update_client" && confirm("Perbarui PC ini?"))
+    post({action:"update_client",client_id:id},"Perintah update dikirim.");
+  else if(act==="cleanup_client")
+    post({action:"cleanup_client",client_id:id},"Perintah bersih-bersih dikirim.");
+  else if(act==="power"){
+    var p2=b.dataset.power;
+    if(p2==="cancel") post({action:"power",client_id:id,power:"cancel"},"Pembatalan dikirim.");
+    else if(confirm((p2==="shutdown"?"Matikan":"Restart")+" PC "+(b.dataset.name||"ini")+"?"))
+      post({action:"power",client_id:id,power:p2},"Perintah dikirim. Berlaku dalam 5 detik.");
+  }
+});
+document.getElementById("addRuleForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  var inp=document.getElementById("ruleInput"), v=inp.value.trim().toLowerCase();
+  if(!v) return;
+  inp.value="";
+  post({action:"add_rule",rule:v},"Aturan ditambah dan dikirim ke semua PC.");
+});
+document.getElementById("btnRefresh").addEventListener("click",refresh);
+document.getElementById("btnHistory").addEventListener("click",function(){
+  var box=document.getElementById("historyBox");
+  box.textContent="Memuat riwayat...";
+  fetch("/api/history",{headers:authHeaders()}).then(function(r){return r.json();}).then(function(j){
+    var batches=j.batches||[];
+    if(!batches.length){ box.textContent="Belum ada riwayat terkirim dari PC client."; return; }
+    var html="";
+    batches.slice().reverse().forEach(function(b){
+      html+='<div style="margin-top:10px"><b>'+esc(b.hostname||b.client_id)+'</b> <span class="note">'+esc(b.received_at)+'</span></div>';
+      (b.entries||[]).slice(-50).forEach(function(e){
+        html+='<div class="note">'+esc(e.time||"")+" \u00B7 "+esc(e.browser||"")+" \u00B7 "+esc(e.title||e.raw||"")+(e.blocked?' <span class="blocked">DIBLOKIR</span>':"")+"</div>";
+      });
+    });
+    box.innerHTML=html;
+  }).catch(function(){ box.textContent="Riwayat tidak tersedia di jalur ini."; });
+});
+refresh();
+// Tanpa polling berkala: daftar dimuat saat dibuka, sesudah perintah, atau tombol Muat Ulang.
+</script>
+</body>
+</html>
+"""
