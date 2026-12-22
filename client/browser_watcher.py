@@ -166,10 +166,12 @@ def get_browser_address_bar_value(hwnd: int = 0) -> str:
         url_like = re.compile(r"^(https?://)?[\w-]+(\.[\w-]+)+([/?#]\S*)?$", re.I)
         for name, val in candidates:
             if ("address" in name or "alamat" in name or "url" in name) and url_like.match(val):
-                return val.lower()
+                # Jangan lower(): ID post Threads/YouTube peka huruf besar-kecil.
+                return val
         for name, val in candidates:
             if url_like.match(val) and " " not in val:
-                return val.lower()
+                # Jangan lower(): ID post Threads/YouTube peka huruf besar-kecil.
+                return val
     except Exception:
         pass
     return ""
