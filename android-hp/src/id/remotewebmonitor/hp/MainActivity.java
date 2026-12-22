@@ -44,7 +44,7 @@ import java.nio.charset.StandardCharsets;
  * yang disajikan server PC di jaringan lokal (port 8766).
  */
 public class MainActivity extends Activity {
-    private static final String APP_VERSION = "1.2.23";
+    private static final String APP_VERSION = "1.2.24";
     private static final String UPDATE_URL =
             "https://raw.githubusercontent.com/wandiapriliyandi/apk-wandi/main/remoteweb/version.json";
 
@@ -199,7 +199,18 @@ public class MainActivity extends Activity {
         });
         root.addView(connect, lp3);
 
-        TextView ver = text("Versi " + APP_VERSION, 12, MUTED, false);
+        Button update = button("Periksa Update", false);
+        LinearLayout.LayoutParams lpU = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpU.topMargin = dp(12);
+        update.setOnClickListener(v -> {
+            Toast.makeText(this, "Memeriksa update... versi terpasang " + APP_VERSION,
+                    Toast.LENGTH_SHORT).show();
+            checkUpdate(true);
+        });
+        root.addView(update, lpU);
+
+        TextView ver = text("Versi terpasang " + APP_VERSION, 12, MUTED, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(22), 0, 0);
         root.addView(ver);
@@ -399,7 +410,9 @@ public class MainActivity extends Activity {
 
     // -- Pembaruan otomatis dari katalog myApk ---------------------------
 
-    private void checkUpdate() {
+    private void checkUpdate() { checkUpdate(false); }
+
+    private void checkUpdate(boolean manual) {
         new Thread(() -> {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_URL).openConnection();
@@ -417,14 +430,21 @@ public class MainActivity extends Activity {
                 String notes = j.optString("notes", "");
                 if (!apk.isEmpty() && isNewer(latest, APP_VERSION)) {
                     runOnUiThread(() -> new AlertDialog.Builder(this)
-                            .setTitle("Versi baru " + latest)
+                            .setTitle("Versi baru " + latest + " (terpasang " + APP_VERSION + ")")
                             .setMessage(notes.isEmpty()
                                     ? "Ada pembaruan RemoteWebMonitor." : notes)
                             .setPositiveButton("Perbarui", (d, w) -> downloadUpdate(apk))
                             .setNegativeButton("Nanti", null)
                             .show());
+                } else if (manual) {
+                    runOnUiThread(() -> Toast.makeText(this,
+                            "Sudah versi terbaru (" + APP_VERSION + ").", Toast.LENGTH_LONG).show());
                 }
             } catch (Exception ignored) {
+                if (manual) {
+                    runOnUiThread(() -> Toast.makeText(this,
+                            "Gagal memeriksa update, periksa internet HP.", Toast.LENGTH_LONG).show());
+                }
                 // Tanpa internet / katalog belum ada: aplikasi tetap jalan.
             }
         }).start();
