@@ -62,6 +62,7 @@ class ClientEngine:
         self.on_connection_status: Optional[Callable[[bool], None]] = None
         self.on_activity_detected: Optional[Callable[[str, str, bool], None]] = None
         self.on_banner: Optional[Callable[[str], None]] = None
+        self._last_block_banner = {}
 
     @staticmethod
     def get_local_ip() -> str:
@@ -149,6 +150,15 @@ class ClientEngine:
                     # Hanya log ke tampilan lokal jika terjadi PEMBLOKIRAN
                     if is_blocked:
                         self.log(f"🚨 Situs terlarang ('{matched_rule}') terdeteksi pada {browser_name} -> TAB DITUTUP!")
+                        # Banner otomatis di PC ini, anti-spam per aturan 60 detik.
+                        now = time.time()
+                        last = self._last_block_banner.get(matched_rule, 0)
+                        if self.on_banner and now - last >= 60:
+                            self._last_block_banner[matched_rule] = now
+                            try:
+                                self.on_banner(f"Situs ini diblokir admin: {matched_rule}")
+                            except Exception:
+                                pass
 
                     if self.on_activity_detected:
                         self.on_activity_detected(browser_name, title, is_blocked)
