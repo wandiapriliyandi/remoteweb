@@ -376,11 +376,21 @@ class ClientEngine:
                                 if os.path.exists(hpath):
                                     with open(hpath, "r", encoding="utf-8") as f:
                                         lines = f.readlines()[-10:]
+                                    seen_keys = set()
                                     for line in reversed(lines):
                                         try:
                                             e = json.loads(line)
+                                            url = str(e.get("url") or "")
+                                            if url.startswith("URL: "):
+                                                url = url[5:]
+                                            if " " in url or "." not in url:
+                                                url = ""
+                                            key = (e.get("title",""), url)
+                                            if key in seen_keys:
+                                                continue
+                                            seen_keys.add(key)
                                             recent.append({"time": e.get("time",""), "browser": e.get("browser",""),
-                                                           "title": e.get("title",""), "url": e.get("url",""),
+                                                           "title": e.get("title",""), "url": url,
                                                            "blocked": bool(e.get("blocked"))})
                                         except Exception:
                                             pass

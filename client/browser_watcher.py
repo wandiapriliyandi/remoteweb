@@ -123,16 +123,46 @@ def get_active_window_info() -> Tuple[int, str, str]:
     return hwnd, title, process_name
 
 def get_browser_address_bar_value() -> str:
-    """Mencoba membaca teks kolom alamat URL (Address Bar) menggunakan UI Automation."""
+    """Membaca teks kolom alamat URL memakai UI Automation.
+
+    Menelusuri kontrol Edit di jendela browser aktif dan memilih nilai yang
+    tampak seperti alamat web. Pencarian satu EditControl dangkal sering
+    meleset di Chrome baru, jadi ditelusuri lebih dalam.
+    """
     try:
+        import re
         import uiautomation as auto
         fg = auto.GetForegroundControl()
-        if fg:
-            edit = fg.EditControl(searchDepth=5)
-            if edit.Exists(0, 0):
-                val = edit.GetValuePattern().Value
-                if val:
-                    return val.strip().lower()
+        if not fg:
+            return ""
+        candidates = []
+        queue = [(fg, 0)]
+        seen = 0
+        while queue and seen < 400:
+            ctrl, depth = queue.pop(0)
+            seen += 1
+            try:
+                if ctrl.ControlTypeName == "EditControl":
+                    try:
+                        val = ctrl.GetValuePattern().Value or ""
+                    except Exception:
+                        val = ""
+                    val = val.strip()
+                    if val:
+                        name = (ctrl.Name or "").lower()
+                        candidates.append((name, val))
+                if depth < 8:
+                    for child in ctrl.GetChildren():
+                        queue.append((child, depth + 1))
+            except Exception:
+                continue
+        url_like = re.compile(r"^(https?://)?[\w-]+(\.[\w-]+)+([/?#]\S*)?$", re.I)
+        for name, val in candidates:
+            if ("address" in name or "alamat" in name or "url" in name) and url_like.match(val):
+                return val.lower()
+        for name, val in candidates:
+            if url_like.match(val) and " " not in val:
+                return val.lower()
     except Exception:
         pass
     return ""
