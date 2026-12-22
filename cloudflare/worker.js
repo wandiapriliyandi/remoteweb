@@ -197,6 +197,18 @@ export class Hub {
       if (!this.sendTo(clientId, text)) return [false, "PC itu sudah tidak terhubung."];
       return [true, ""];
     }
+    if (action === "banner" || action === "banner_all") {
+      const text = String(data.text || "").trim().slice(0, 500);
+      if (!text) return [false, "Pesan bannernya kosong."];
+      const bannerMsg = msg("BANNER_MESSAGE", { text });
+      if (action === "banner_all") {
+        if (!online.size) return [false, "Belum ada PC client yang terhubung."];
+        this.broadcast(bannerMsg);
+        return [true, ""];
+      }
+      if (!this.sendTo(clientId, bannerMsg)) return [false, "PC itu sudah tidak terhubung."];
+      return [true, ""];
+    }
     if (action === "add_rule" || action === "remove_rule") {
       const rule = String(data.rule || "").trim().toLowerCase();
       if (!rule) return [false, "Aturannya kosong."];

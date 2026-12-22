@@ -4,7 +4,7 @@ import uuid
 from typing import Any, Dict, List
 
 # Versi Aplikasi Saat Ini
-APP_VERSION = "1.11.28"
+APP_VERSION = "1.11.29"
 
 # Tipe Pesan Protokol
 TYPE_REGISTER = "REGISTER"                    # Client mendaftar dengan info hostname, IP, dan OS
@@ -18,6 +18,7 @@ TYPE_UPDATE_PROGRESS = "UPDATE_PROGRESS"      # Client melaporkan progres pengun
 TYPE_POWER_ACTION = "POWER_ACTION"            # Perintah remote shutdown / restart / cancel PC client
 TYPE_CLEANUP_CLIENT = "CLEANUP_CLIENT"        # Server memerintah client menghapus folder/file sisa (_MEI & unduhan update) di Temp
 TYPE_CLEANUP_RESULT = "CLEANUP_RESULT"        # Client melaporkan hasil pembersihan folder sisa ke server
+TYPE_BANNER_MESSAGE = "BANNER_MESSAGE"        # Server mengirim pesan banner untuk ditampilkan di layar client
 
 def create_message(msg_type: str, payload: Dict[str, Any] = None) -> str:
     """Membuat format pesan JSON standar."""

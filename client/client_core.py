@@ -21,6 +21,7 @@ from shared.protocol import (
     TYPE_POWER_ACTION,
     TYPE_CLEANUP_CLIENT,
     TYPE_CLEANUP_RESULT,
+    TYPE_BANNER_MESSAGE,
     create_message,
     parse_message,
     is_newer_version
@@ -56,6 +57,7 @@ class ClientEngine:
         self.on_log: Optional[Callable[[str], None]] = None
         self.on_connection_status: Optional[Callable[[bool], None]] = None
         self.on_activity_detected: Optional[Callable[[str, str, bool], None]] = None
+        self.on_banner: Optional[Callable[[str], None]] = None
 
     @staticmethod
     def get_local_ip() -> str:
@@ -344,6 +346,16 @@ class ClientEngine:
                         elif mtype == TYPE_CLEANUP_CLIENT:
                             self.log("🧹 Server meminta pembersihan folder sisa (_MEI & file update temp)...")
                             threading.Thread(target=self._execute_cleanup, daemon=True).start()
+
+                        elif mtype == TYPE_BANNER_MESSAGE:
+                            text = str(payload.get("text") or "").strip()[:500]
+                            if text:
+                                self.log(f"📣 Pesan banner dari Admin: {text}")
+                                if self.on_banner:
+                                    try:
+                                        self.on_banner(text)
+                                    except Exception:
+                                        pass
 
                         elif mtype == TYPE_POWER_ACTION:
                             action = payload.get("action", "").lower()

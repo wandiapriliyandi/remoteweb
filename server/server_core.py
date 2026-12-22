@@ -27,6 +27,7 @@ from shared.protocol import (
     TYPE_POWER_ACTION,
     TYPE_CLEANUP_CLIENT,
     TYPE_CLEANUP_RESULT,
+    TYPE_BANNER_MESSAGE,
     create_message,
     parse_message
 )
@@ -511,6 +512,21 @@ class RemoteServerEngine:
                 return True, ""
             if not self.send_power_command(client_id, power, delay=5):
                 return False, "PC itu sudah tidak terhubung."
+            return True, ""
+        if action in ("banner", "banner_all"):
+            text = str(data.get("text") or "").strip()[:500]
+            if not text:
+                return False, "Pesan bannernya kosong."
+            msg_text = create_message(TYPE_BANNER_MESSAGE, {"text": text})
+            if action == "banner_all":
+                if not self.clients:
+                    return False, "Belum ada PC client yang terhubung."
+                self._broadcast(msg_text)
+                return True, ""
+            session = self.clients.get(client_id)
+            if not session:
+                return False, "PC itu sudah tidak terhubung."
+            self._send_to_ws(session.websocket, msg_text)
             return True, ""
         if action in ("add_rule", "remove_rule"):
             rule = str(data.get("rule") or "").strip().lower()

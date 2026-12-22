@@ -98,6 +98,8 @@ class ClientApp(ctk.CTk):
         self.engine.on_log = self._append_log_threadsafe
         self.engine.on_connection_status = self._on_connection_change_threadsafe
         self.engine.on_activity_detected = self._on_activity_detected_threadsafe
+        self.engine.on_banner = self._show_banner_threadsafe
+        self._banner_win = None
 
         # System tray setup
         self.tray_icon = None
@@ -506,6 +508,40 @@ class ClientApp(ctk.CTk):
             self.lbl_current_browser.configure(text=b_text, text_color="#38bdf8")
 
         self.lbl_current_title.configure(text=f"Judul / Link: {title[:80]}")
+
+    def _show_banner_threadsafe(self, text: str):
+        self.after(0, lambda: self._show_banner(text))
+
+    def _show_banner(self, text: str):
+        # Banner di atas layar: jelas terlihat, tidak mengunci layar, ada tombol tutup.
+        try:
+            if self._banner_win is not None and self._banner_win.winfo_exists():
+                self._banner_win.destroy()
+        except Exception:
+            pass
+        win = tk.Toplevel(self)
+        self._banner_win = win
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-alpha", 0.97)
+        except Exception:
+            pass
+        sw = win.winfo_screenwidth()
+        width = min(sw - 40, 900)
+        x = (sw - width) // 2
+        win.geometry(f"{width}x120+{x}+18")
+        win.configure(bg="#0b3b5c", highlightbackground="#38bdf8", highlightthickness=2)
+        tk.Label(win, text="PESAN DARI ADMIN", bg="#0b3b5c", fg="#7dd3fc",
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=18, pady=(12, 0))
+        tk.Label(win, text=text, bg="#0b3b5c", fg="#ffffff", font=("Segoe UI", 16, "bold"),
+                 wraplength=width - 110, justify="left").pack(anchor="w", padx=18, pady=(2, 12))
+        tk.Button(win, text="Tutup", command=win.destroy, bg="#0369a1", fg="#ffffff",
+                  activebackground="#0284c7", activeforeground="#ffffff", relief="flat",
+                  font=("Segoe UI", 11, "bold"), padx=16, pady=6, cursor="hand2").place(
+                      relx=1.0, rely=0.5, anchor="e", x=-14)
+        win.lift()
+        win.after(60000, lambda: win.destroy() if win.winfo_exists() else None)
 
     def _append_log_threadsafe(self, message: str):
         self.after(0, lambda: self._append_log(message))

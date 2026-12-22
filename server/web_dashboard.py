@@ -56,6 +56,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
 #toast{position:fixed;left:16px;right:16px;bottom:16px;background:#1e293b;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:none;z-index:9;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 #toast.show{display:block}
 .note{color:var(--muted);font-size:12.5px;margin-top:8px}
+textarea,select{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:15px;font-family:inherit}
+textarea{min-height:76px;resize:vertical}
+textarea:focus,select:focus{outline:2px solid var(--sky);outline-offset:1px}
+.banner-form{display:grid;gap:10px}
 </style>
 </head>
 <body>
@@ -67,6 +71,18 @@ button:disabled{opacity:.5;cursor:not-allowed}
   <h2>PC Terhubung</h2>
   <div class="row" style="margin:0 0 12px"><button id="btnRefresh" type="button">Muat Ulang Daftar</button></div>
   <div id="clients"><div class="empty">Memuat daftar PC...</div></div>
+
+  <h2>Kirim Pesan Banner</h2>
+  <div class="card">
+    <form class="banner-form" id="bannerForm">
+      <textarea id="bannerText" maxlength="500" placeholder="Tulis pesan yang tampil sebagai banner di layar PC client..." aria-label="Pesan banner"></textarea>
+      <select id="bannerTarget" aria-label="Tujuan pesan banner">
+        <option value="all">Semua PC client</option>
+      </select>
+      <button class="primary" type="submit">Kirim Banner</button>
+    </form>
+    <div class="note">Banner tampil di atas layar PC tujuan, bisa ditutup dari PC itu, hilang sendiri sesudah 60 detik.</div>
+  </div>
 
   <h2>Semua PC</h2>
   <div class="card">
@@ -167,6 +183,10 @@ function render(){
   var box=document.getElementById("clients");
   box.innerHTML = state.clients.length ? state.clients.map(clientCard).join("")
     : '<div class="empty">Belum ada PC client yang terhubung.<br>Pastikan ClientAgent berjalan di PC target dan WiFi/LAN-nya sama.</div>';
+  var target=document.getElementById("bannerTarget"), prev=target.value;
+  target.innerHTML='<option value="all">Semua PC client ('+state.clients.length+')</option>'
+    + state.clients.map(function(c,i){return '<option value="'+esc(c.client_id)+'">'+(i+1)+'. '+esc(c.hostname)+(c.ip?' \u00B7 '+esc(c.ip):"")+'</option>';}).join("");
+  target.value=[].some.call(target.options,function(o){return o.value===prev;})?prev:"all";
   var rules=document.getElementById("rules");
   rules.innerHTML = state.rules.length ? state.rules.map(function(r){
       return '<span class="chip">'+esc(r)+'<button data-rule="'+esc(r)+'" aria-label="Hapus '+esc(r)+'">Hapus</button></span>';
@@ -227,6 +247,16 @@ document.getElementById("addRuleForm").addEventListener("submit",function(ev){
   if(!v) return;
   inp.value="";
   post({action:"add_rule",rule:v},"Aturan ditambah dan dikirim ke semua PC.");
+});
+document.getElementById("bannerForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  var text=document.getElementById("bannerText").value.trim();
+  if(!text){ toast("Tulis dulu pesan bannernya."); return; }
+  var target=document.getElementById("bannerTarget").value;
+  var body=target==="all"?{action:"banner_all",text:text}:{action:"banner",client_id:target,text:text};
+  post(body,target==="all"?"Banner dikirim ke semua PC.":"Banner dikirim.").then(function(){
+    document.getElementById("bannerText").value="";
+  });
 });
 document.getElementById("btnRefresh").addEventListener("click",refresh);
 document.getElementById("btnHistory").addEventListener("click",function(){
