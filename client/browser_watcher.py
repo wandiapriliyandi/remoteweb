@@ -122,7 +122,7 @@ def get_active_window_info() -> Tuple[int, str, str]:
 
     return hwnd, title, process_name
 
-def get_browser_address_bar_value() -> str:
+def get_browser_address_bar_value(hwnd: int = 0) -> str:
     """Membaca teks kolom alamat URL memakai UI Automation.
 
     Menelusuri kontrol Edit di jendela browser aktif dan memilih nilai yang
@@ -132,7 +132,14 @@ def get_browser_address_bar_value() -> str:
     try:
         import re
         import uiautomation as auto
-        fg = auto.GetForegroundControl()
+        fg = None
+        if hwnd:
+            try:
+                fg = auto.ControlFromHandle(hwnd)
+            except Exception:
+                fg = None
+        if not fg:
+            fg = auto.GetForegroundControl()
         if not fg:
             return ""
         candidates = []
@@ -244,7 +251,7 @@ class BrowserWatcher:
             return None
 
         # Baca teks kolom alamat URL jika bisa
-        url_text = get_browser_address_bar_value()
+        url_text = get_browser_address_bar_value(hwnd)
 
         # Evaluasi apakah judul ATAU url_text melanggar aturan
         is_blocked, matched_rule = self.is_violating(title, url_text)
