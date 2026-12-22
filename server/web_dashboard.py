@@ -106,6 +106,15 @@ textarea:focus,select:focus{outline:2px solid var(--sky);outline-offset:1px}
     <div id="historyBox" class="note">Ketuk tombol untuk menarik riwayat terakhir langsung dari PC client yang online. Kiriman malam 23.00 tetap jadi cadangan bila client offline.</div>
   </div>
 
+  <h2>Laporan Harian</h2>
+  <div class="card">
+    <div class="row" style="margin-top:0">
+      <input id="reportDate" type="date" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text)">
+      <button id="btnReport" type="button" class="primary">Lihat Laporan</button>
+    </div>
+    <div id="reportBox" class="note">PC online, situs terlarang yang dibuka, dan jam aktif per PC.</div>
+  </div>
+
   <h2>Situs dan Kata Terlarang</h2>
   <div class="card">
     <div id="rules" class="chips"></div>
@@ -311,6 +320,27 @@ document.getElementById("bannerForm").addEventListener("submit",function(ev){
   });
 });
 document.getElementById("btnRefresh").addEventListener("click",refresh);
+document.getElementById("reportDate").value=new Date().toISOString().slice(0,10);
+document.getElementById("btnReport").addEventListener("click",function(){
+  var box=document.getElementById("reportBox");
+  box.textContent="Memuat laporan...";
+  fetch("api/report?date="+document.getElementById("reportDate").value,{headers:authHeaders()})
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(!d.clients||!d.clients.length){box.textContent="Belum ada data client.";return;}
+      box.innerHTML=d.clients.map(function(c,i){
+        var blocked=c.blocked.length?c.blocked.map(function(b){
+          return esc(b.rule)+" x"+b.count+" ("+esc(b.times.join(", "))+")";}).join("<br>"):"tidak ada";
+        return "<div style=\"margin-top:10px\"><b>"+(i+1)+". "+esc(c.hostname)+"</b> — "
+          +(c.online?"online":"offline")+"<br>Situs terlarang dibuka: "+blocked
+          +"<br>Jam aktif: "+(c.active_hours.length?esc(c.active_hours.join(", ")): "-")
+          +(c.first_activity?"<br>Aktivitas "+esc(c.first_activity)+" - "+esc(c.last_activity)
+            +" ("+c.total_entries+" entri)":"")
+          +"</div>";
+      }).join("");
+    })
+    .catch(function(){box.textContent="Gagal memuat laporan.";});
+});
 document.getElementById("btnPushAll").addEventListener("click",function(){
   if(!confirm("Push aturan global ke semua client? Akses khusus per PC akan dihapus, semua ikut aturan global.")) return;
   post({action:"push_all_rules"},"Aturan global dikirim ke semua client.");

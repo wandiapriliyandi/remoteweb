@@ -44,7 +44,7 @@ import java.nio.charset.StandardCharsets;
  * yang disajikan server PC di jaringan lokal (port 8766).
  */
 public class MainActivity extends Activity {
-    private static final String APP_VERSION = "1.2.24";
+    private static final String APP_VERSION = "1.2.25";
     private static final String UPDATE_URL =
             "https://raw.githubusercontent.com/wandiapriliyandi/apk-wandi/main/remoteweb/version.json";
 

@@ -130,6 +130,43 @@ export class Hub {
                        received_at: c.history_live_at, entries: c.history_live || [] }));
       return json({ batches: (await this.state.storage.get("history")) || [], live });
     }
+    if (url.pathname === "/api/report") {
+      const date = (url.searchParams.get("date") || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const online = this.onlineIds();
+      const clients = await this.clientsMap();
+      const batches = (await this.state.storage.get("history")) || [];
+      const report = Object.values(clients).map((c) => {
+        let entries = (c.history_live || []).filter((e) => String(e.time || "").startsWith(date));
+        for (const b of batches) {
+          if (b.client_id === c.client_id) {
+            entries = entries.concat((b.entries || []).filter((e) => String(e.time || "").startsWith(date)));
+          }
+        }
+        entries = dedupeEntries(entries).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+        const blockedMap = {};
+        const hours = new Set();
+        for (const e of entries) {
+          const h = String(e.time || "").slice(11, 13);
+          if (h) hours.add(h);
+          if (e.blocked) {
+            const key = e.rule || e.url || "?";
+            blockedMap[key] = blockedMap[key] || { rule: key, count: 0, times: [] };
+            blockedMap[key].count += 1;
+            blockedMap[key].times.push(String(e.time || "").slice(11, 16));
+          }
+        }
+        return {
+          client_id: c.client_id, hostname: c.hostname, online: online.has(c.client_id),
+          last_seen: online.has(c.client_id) ? "" : (c.connected_at || ""),
+          version: c.version || "", total_entries: entries.length,
+          blocked: Object.values(blockedMap).sort((a, b) => b.count - a.count),
+          active_hours: [...hours].sort(),
+          first_activity: entries.length ? String(entries[0].time).slice(11, 16) : "",
+          last_activity: entries.length ? String(entries[entries.length - 1].time).slice(11, 16) : "",
+        };
+      }).sort((a, b) => String(a.hostname).localeCompare(String(b.hostname)));
+      return json({ date, clients: report });
+    }
     if (url.pathname === "/api/action" && request.method === "POST") {
       let data = {};
       try { data = await request.json(); } catch { return json({ ok: false, error: "Data perintah tidak terbaca." }, 400); }
