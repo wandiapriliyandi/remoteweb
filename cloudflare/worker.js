@@ -16,6 +16,16 @@ function tokenOk(given, expected) {
   for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
   return diff === 0;
 }
+function dedupeEntries(entries) {
+  const seen = new Set();
+  return entries.filter((e) => {
+    const key = `${e.time || ""}|${e.title || ""}|${String(e.url || "").toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function msg(type, payload) {
   return JSON.stringify({ id: crypto.randomUUID(), type, payload: payload || {} });
 }
@@ -154,14 +164,14 @@ export class Hub {
     if (!c) return;
     if (type === "LINKS_RESULT") {
       c.links_current = payload.current || null;
-      c.links_recent = Array.isArray(payload.recent) ? payload.recent.slice(0, 10) : [];
+      c.links_recent = dedupeEntries(Array.isArray(payload.recent) ? payload.recent : []).slice(0, 10);
       c.links_at = new Date().toISOString();
       clients[att.client_id] = c;
       await this.state.storage.put("clients", clients);
       return;
     }
     if (type === "HISTORY_RESULT") {
-      c.history_live = Array.isArray(payload.entries) ? payload.entries.slice(-100) : [];
+      c.history_live = dedupeEntries(Array.isArray(payload.entries) ? payload.entries : []).slice(-100);
       c.history_live_at = new Date().toISOString();
       clients[att.client_id] = c;
       await this.state.storage.put("clients", clients);

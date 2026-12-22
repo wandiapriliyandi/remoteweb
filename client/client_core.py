@@ -193,7 +193,29 @@ class ClientEngine:
 
     def _append_history(self, entry: dict):
         try:
-            with open(self._history_path(), "a", encoding="utf-8") as f:
+            # Deduplikasi di sumber: kejadian sama (judul+alamat) dalam
+            # 10 detik terakhir tidak dicatat dua kali.
+            path = self._history_path()
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    lines = f.readlines()[-5:]
+                for line in reversed(lines):
+                    try:
+                        prev = json.loads(line)
+                    except Exception:
+                        continue
+                    if prev.get("title") == entry.get("title") and prev.get("url") == entry.get("url"):
+                        try:
+                            t_prev = time.mktime(time.strptime(prev.get("time", ""), "%Y-%m-%d %H:%M:%S"))
+                            t_now = time.mktime(time.strptime(entry.get("time", ""), "%Y-%m-%d %H:%M:%S"))
+                            if abs(t_now - t_prev) <= 10:
+                                return
+                        except Exception:
+                            return
+                    break
+            except FileNotFoundError:
+                pass
+            with open(path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except Exception:
             pass
