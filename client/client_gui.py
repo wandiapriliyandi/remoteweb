@@ -69,6 +69,35 @@ def create_tray_icon_image():
     draw.polygon([(32, 14), (48, 22), (48, 40), (32, 50), (16, 40), (16, 22)], fill="#ffffff")
     return img
 
+def show_banner_window(text: str):
+    """Jendela banner mandiri (proses sendiri) supaya tetap tampil walau
+    aplikasi utama sedang sembunyi di System Tray."""
+    win = tk.Tk()
+    win.overrideredirect(True)
+    win.attributes("-topmost", True)
+    try:
+        win.attributes("-alpha", 0.97)
+    except Exception:
+        pass
+    sw = win.winfo_screenwidth()
+    width = min(sw - 40, 900)
+    x = (sw - width) // 2
+    win.geometry(f"{width}x120+{x}+18")
+    win.configure(bg="#0b3b5c", highlightbackground="#38bdf8", highlightthickness=2)
+    tk.Label(win, text="PESAN DARI ADMIN", bg="#0b3b5c", fg="#7dd3fc",
+             font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=18, pady=(12, 0))
+    tk.Label(win, text=text, bg="#0b3b5c", fg="#ffffff", font=("Segoe UI", 16, "bold"),
+             wraplength=width - 110, justify="left").pack(anchor="w", padx=18, pady=(2, 12))
+    tk.Button(win, text="Tutup", command=win.destroy, bg="#0369a1", fg="#ffffff",
+              activebackground="#0284c7", activeforeground="#ffffff", relief="flat",
+              font=("Segoe UI", 11, "bold"), padx=16, pady=6, cursor="hand2").place(
+                  relx=1.0, rely=0.5, anchor="e", x=-14)
+    win.lift()
+    win.focus_force()
+    win.after(60000, win.destroy)
+    win.mainloop()
+
+
 class ClientApp(ctk.CTk):
     def __init__(self, start_minimized: bool = False):
         super().__init__()
@@ -513,35 +542,16 @@ class ClientApp(ctk.CTk):
         self.after(0, lambda: self._show_banner(text))
 
     def _show_banner(self, text: str):
-        # Banner di atas layar: jelas terlihat, tidak mengunci layar, ada tombol tutup.
+        # Banner dijalankan sebagai proses mandiri: jendela anak dari aplikasi
+        # yang sedang withdraw di tray tidak tampil di layar.
         try:
-            if self._banner_win is not None and self._banner_win.winfo_exists():
-                self._banner_win.destroy()
+            import subprocess
+            if getattr(sys, "frozen", False):
+                subprocess.Popen([sys.executable, "--banner", text])
+                return
         except Exception:
             pass
-        win = tk.Toplevel(self)
-        self._banner_win = win
-        win.overrideredirect(True)
-        win.attributes("-topmost", True)
-        try:
-            win.attributes("-alpha", 0.97)
-        except Exception:
-            pass
-        sw = win.winfo_screenwidth()
-        width = min(sw - 40, 900)
-        x = (sw - width) // 2
-        win.geometry(f"{width}x120+{x}+18")
-        win.configure(bg="#0b3b5c", highlightbackground="#38bdf8", highlightthickness=2)
-        tk.Label(win, text="PESAN DARI ADMIN", bg="#0b3b5c", fg="#7dd3fc",
-                 font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=18, pady=(12, 0))
-        tk.Label(win, text=text, bg="#0b3b5c", fg="#ffffff", font=("Segoe UI", 16, "bold"),
-                 wraplength=width - 110, justify="left").pack(anchor="w", padx=18, pady=(2, 12))
-        tk.Button(win, text="Tutup", command=win.destroy, bg="#0369a1", fg="#ffffff",
-                  activebackground="#0284c7", activeforeground="#ffffff", relief="flat",
-                  font=("Segoe UI", 11, "bold"), padx=16, pady=6, cursor="hand2").place(
-                      relx=1.0, rely=0.5, anchor="e", x=-14)
-        win.lift()
-        win.after(60000, lambda: win.destroy() if win.winfo_exists() else None)
+        threading.Thread(target=show_banner_window, args=(text,), daemon=True).start()
 
     def _append_log_threadsafe(self, message: str):
         self.after(0, lambda: self._append_log(message))
@@ -554,6 +564,9 @@ class ClientApp(ctk.CTk):
         self.txt_log.see("end")
 
 def run_client_gui():
+    if len(sys.argv) >= 3 and sys.argv[1] == "--banner":
+        show_banner_window(sys.argv[2][:500])
+        return
     args = [a.lower() for a in sys.argv[1:]]
     minimized_flags = {"--minimized", "-minimized", "/minimized", "--tray", "-tray", "--hidden", "-hidden", "-m"}
     start_minimized = any(flag in args for flag in minimized_flags)
