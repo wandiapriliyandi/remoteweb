@@ -23,7 +23,13 @@ h1 .shield{color:var(--sky)}
 main{padding:14px 16px 40px;max-width:760px;margin:0 auto}
 h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);margin:22px 0 10px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
-.pc-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.pc-top{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.pc-head{width:100%;text-align:left;background:none;border:none;padding:2px 0;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pc-head .left{display:flex;align-items:center;gap:8px;min-width:0}
+.chev{color:var(--sky);font-size:15px;transition:transform .18s ease;flex:none}
+.card.open .chev{transform:rotate(90deg)}
+.pc-body{display:none}
+.card.open .pc-body{display:block}
 .pc-name{font-weight:700;font-size:16px;word-break:break-word}
 .pc-meta{color:var(--muted);font-size:12.5px;white-space:nowrap}
 .activity{margin-top:8px;background:var(--panel2);border-radius:10px;padding:10px 12px}
@@ -95,6 +101,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 var WEB_TOKEN="__WEB_TOKEN__";
 function authHeaders(extra){var h=extra||{}; if(WEB_TOKEN) h["X-Web-Token"]=WEB_TOKEN; return h;}
 var state = null;
+var openClients = {};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function toast(msg){
   var t=document.getElementById("toast"); t.textContent=msg; t.className="show";
@@ -113,10 +120,10 @@ function clientCard(c){
   if(state && state.mode==="cloud"){
     var st="";
     if(c.update_status) st='<div class="status-line">'+esc(c.update_status)+'</div>';
-    return '<div class="card">'
-      + '<div class="pc-top"><div class="pc-name">'+esc(c.hostname)+'</div>'
-      + '<div class="pc-meta">online \u00B7 v'+esc(c.version)+'</div></div>'
-      + '<div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'+st+'</div>'
+    return '<div class="card'+(openClients[c.client_id]?' open':'')+'">'
+      + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
+      + '<span class="pc-meta">online \u00B7 v'+esc(c.version)+'</span></button>'
+      + '<div class="pc-body"><div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'+st+'</div>'
       + '<div class="row">'
       + '<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
       + '<button data-act="force_close" data-mode="window" data-id="'+esc(c.client_id)+'">Tutup Jendela</button>'
@@ -125,16 +132,16 @@ function clientCard(c){
       + '<button class="danger" data-act="power" data-power="shutdown" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Matikan</button>'
       + '<button class="danger" data-act="power" data-power="restart" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Restart</button>'
       + '<button data-act="power" data-power="cancel" data-id="'+esc(c.client_id)+'">Batalkan</button>'
-      + '</div></div>';
+      + '</div></div></div>';
   }
   var blocked = c.is_last_blocked ? '<div class="blocked">Terakhir diblokir'+(c.last_matched_rule?": "+esc(c.last_matched_rule):"")+'</div>' : "";
   var status = "";
   if(c.update_status) status += '<div class="status-line">Update: '+esc(c.update_status)+'</div>';
   if(c.power_status) status += '<div class="status-line">'+esc(c.power_status)+'</div>';
-  return '<div class="card">'
-    + '<div class="pc-top"><div class="pc-name">'+esc(c.hostname)+'</div>'
-    + '<div class="pc-meta">'+esc(c.ip)+' &middot; v'+esc(c.version)+'</div></div>'
-    + '<div class="activity"><div class="browser">'+esc(c.current_browser||"Tidak aktif")+'</div>'
+  return '<div class="card'+(openClients[c.client_id]?' open':'')+'">'
+    + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
+    + '<span class="pc-meta">'+esc(c.ip)+' &middot; v'+esc(c.version)+'</span></button>'
+    + '<div class="pc-body"><div class="activity"><div class="browser">'+esc(c.current_browser||"Tidak aktif")+'</div>'
     + '<div class="title">'+esc(c.current_title||"Belum ada aktivitas")+'</div>'
     + (c.current_url?'<div class="url">'+esc(c.current_url)+'</div>':"")
     + blocked + status + '</div>'
@@ -146,7 +153,7 @@ function clientCard(c){
     + '<button class="danger" data-act="power" data-power="shutdown" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Matikan</button>'
     + '<button class="danger" data-act="power" data-power="restart" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Restart</button>'
     + '<button data-act="power" data-power="cancel" data-id="'+esc(c.client_id)+'">Batalkan</button>'
-    + '</div></div>';
+    + '</div></div></div>';
 }
 function render(){
   var dot=document.getElementById("connDot"), txt=document.getElementById("connText");
@@ -170,6 +177,14 @@ function refresh(){
 }
 document.addEventListener("click",function(ev){
   var b=ev.target.closest("button"); if(!b) return;
+  if(b.dataset.toggle){
+    var id0=b.dataset.toggle;
+    openClients[id0]=!openClients[id0];
+    var card=b.closest(".card");
+    if(card) card.classList.toggle("open",!!openClients[id0]);
+    b.setAttribute("aria-expanded",String(!!openClients[id0]));
+    return;
+  }
   if(b.dataset.rule){
     if(confirm('Hapus aturan "'+b.dataset.rule+'" dari semua PC?'))
       post({action:"remove_rule",rule:b.dataset.rule},"Aturan dihapus dan dikirim ke semua PC.");
