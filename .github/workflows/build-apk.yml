@@ -1,0 +1,60 @@
+name: Build APK HP
+on:
+  push:
+    tags: ["apk-v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Pasang Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - name: Bangun APK
+        run: |
+          set -euo pipefail
+          APP=android-hp
+          WORK="$RUNNER_TEMP/rwhp"
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+          VERSION_NAME=$(grep -o 'APP_VERSION = "[^"]*"' "$APP/src/id/remotewebmonitor/hp/MainActivity.java" | head -1 | cut -d'"' -f2)
+          VERSION_CODE=$(grep -o 'VERSION_CODE=[0-9]*' "$APP/build.sh" | cut -d= -f2)
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          mkdir -p "$WORK/res" "$WORK/gen" "$WORK/classes" "$WORK/dex"
+          "$BT/aapt2" compile --dir "$APP/res" -o "$WORK/res/app.zip"
+          "$BT/aapt2" link -o "$WORK/unsigned.apk" --manifest "$APP/AndroidManifest.xml" \
+            --java "$WORK/gen" -I "$ANDROID_JAR" --min-sdk-version 24 --target-sdk-version 34 \
+            --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" -R "$WORK/res/app.zip"
+          find "$APP/src" -name '*.java' > "$WORK/sources.txt"
+          find "$WORK/gen" -name 'R.java' >> "$WORK/sources.txt"
+          javac -nowarn -encoding UTF-8 -source 17 -target 17 -cp "$ANDROID_JAR" -d "$WORK/classes" @"$WORK/sources.txt"
+          (cd "$WORK/classes" && jar cf "$WORK/app-classes.jar" .)
+          "$BT/d8" --release --min-api 24 --output "$WORK/dex" "$WORK/app-classes.jar"
+          cp "$WORK/unsigned.apk" "$WORK/work.apk"
+          python3 - "$WORK/work.apk" "$WORK/dex/classes.dex" << 'PY'
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1], 'a', zipfile.ZIP_DEFLATED)
+          z.write(sys.argv[2], 'classes.dex', compress_type=zipfile.ZIP_DEFLATED)
+          z.close()
+          PY
+          "$BT/zipalign" -f -p 4 "$WORK/work.apk" "$WORK/aligned.apk"
+          keytool -genkeypair -keystore "$WORK/debug.keystore" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          "$BT/apksigner" sign --ks "$WORK/debug.keystore" --ks-pass pass:android --key-pass pass:android \
+            --out "RemoteWebMonitorHP-v$VERSION_NAME.apk" "$WORK/aligned.apk"
+          "$BT/apksigner" verify --print-certs "RemoteWebMonitorHP-v$VERSION_NAME.apk"
+          "$BT/aapt2" dump badging "RemoteWebMonitorHP-v$VERSION_NAME.apk" | head -3
+      - name: Rilis APK
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: RemoteWebMonitorHP-v*.apk
+          body: APK RemoteWebMonitor HP, compile GitHub Actions.
