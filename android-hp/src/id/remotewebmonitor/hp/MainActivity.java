@@ -42,7 +42,7 @@ import java.nio.charset.StandardCharsets;
  * yang disajikan server PC di jaringan lokal (port 8766).
  */
 public class MainActivity extends Activity {
-    private static final String APP_VERSION = "1.2.14";
+    private static final String APP_VERSION = "1.2.15";
     private static final String UPDATE_URL =
             "https://raw.githubusercontent.com/wandiapriliyandi/apk-wandi/main/remoteweb/version.json";
 
@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         tokenLabel.setPadding(0, dp(18), 0, 0);
         root.addView(tokenLabel);
         final EditText tokenInput = input("Kode akses admin RemoteWebMonitor",
-                prefs.getString("token", ""), InputType.TYPE_CLASS_TEXT);
+                prefs.getString("token", ""), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         LinearLayout.LayoutParams lpToken = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lpToken.topMargin = dp(6);
@@ -192,7 +192,7 @@ public class MainActivity extends Activity {
             if (port.isEmpty()) port = "8766";
             // commit() supaya kode tersimpan permanen sebelum dashboard dibuka.
             prefs.edit().putString("host", host).putString("port", port)
-                    .putString("token", tokenInput.getText().toString().trim()).commit();
+                    .putString("token", tokenInput.getText().toString().replaceAll("\\s+", "")).commit();
             showDashboard();
         });
         root.addView(connect, lp3);
