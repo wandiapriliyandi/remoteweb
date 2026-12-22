@@ -7,9 +7,9 @@ SDK=/home/hatch/android-sdk
 BT=$SDK/build-tools/34.0.0
 ANDROID_JAR=$SDK/platforms/android-34/android.jar
 APP=/home/hatch/workspace/remoteweb/android-hp
-WORK=/home/hatch/mbuild/remotewebhp1219
-VERSION_NAME=1.2.19
-VERSION_CODE=24
+WORK=/home/hatch/mbuild/remotewebhp1220
+VERSION_NAME=1.2.20
+VERSION_CODE=25
 mkdir -p "$WORK/res" "$WORK/gen" "$WORK/classes" "$WORK/dex"
 
 "$BT/aapt2" compile --dir "$APP/res" -o "$WORK/res/app.zip"

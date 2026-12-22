@@ -153,11 +153,18 @@ function linkItem(e,label){
 }
 function linksHtml(c){
   if(!c.links_at) return '<div class="note">Link belum diminta. Ketuk Lihat Link Dibuka.</div>';
-  var html="";
-  if(c.links_current) html+=linkItem(c.links_current,"Sedang dibuka");
-  else html+='<div class="note">Tidak ada jendela browser aktif saat diminta.</div>';
-  (c.links_recent||[]).forEach(function(e){ html+=linkItem(e,"Terakhir"); });
-  return html;
+  var seen={}, html="";
+  function add(e,label){
+    var url=safeUrl(e&&e.url);
+    if(!url) return;
+    var key=url.toLowerCase().replace(/\/$/,"");
+    if(seen[key]) return;
+    seen[key]=1;
+    html+=linkItem(e,label);
+  }
+  add(c.links_current,"Sedang dibuka");
+  (c.links_recent||[]).forEach(function(e){ add(e,"Terakhir"); });
+  return html||'<div class="note">Tidak ada link terbaca saat diminta.</div>';
 }
 function clientCard(c,i){
   if(state && state.mode==="cloud"){
