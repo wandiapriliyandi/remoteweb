@@ -144,7 +144,9 @@ class ClientApp(ctk.CTk):
         self._build_ui()
 
         # 1. Tombol X (Close) NORMAL: menutup aplikasi sepenuhnya seperti umumnya
-        self.protocol("WM_DELETE_WINDOW", self._on_exit)
+        # Tombol X hanya meminimalkan ke tray, client tetap jalan.
+        # Keluar sungguhan hanya lewat menu Keluar di tray.
+        self.protocol("WM_DELETE_WINDOW", self._hide_to_tray)
 
         # 2. Tombol Minimize (_): otomatis menyembunyikan jendela ke System Tray
         self.bind("<Unmap>", self._on_minimize_to_tray)
