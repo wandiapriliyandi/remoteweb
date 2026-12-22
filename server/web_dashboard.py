@@ -27,6 +27,7 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--mute
 .pc-head{width:100%;text-align:left;background:none;border:none;padding:2px 0;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .pc-head .left{display:flex;align-items:center;gap:8px;min-width:0}
 .chev{color:var(--sky);font-size:15px;transition:transform .18s ease;flex:none}
+.pc-num{flex:none;min-width:26px;height:26px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);color:var(--sky);font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center}
 .card.open .chev{transform:rotate(90deg)}
 .pc-body{display:none}
 .card.open .pc-body{display:block}
@@ -116,12 +117,12 @@ function post(body, doneMsg){
     })
     .catch(function(){ toast("Tidak terhubung ke server PC."); });
 }
-function clientCard(c){
+function clientCard(c,i){
   if(state && state.mode==="cloud"){
     var st="";
     if(c.update_status) st='<div class="status-line">'+esc(c.update_status)+'</div>';
     return '<div class="card'+(openClients[c.client_id]?' open':'')+'">'
-      + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
+      + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="pc-num">'+(i+1)+'</span><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
       + '<span class="pc-meta">online \u00B7 v'+esc(c.version)+'</span></button>'
       + '<div class="pc-body"><div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'+st+'</div>'
       + '<div class="row">'
@@ -139,7 +140,7 @@ function clientCard(c){
   if(c.update_status) status += '<div class="status-line">Update: '+esc(c.update_status)+'</div>';
   if(c.power_status) status += '<div class="status-line">'+esc(c.power_status)+'</div>';
   return '<div class="card'+(openClients[c.client_id]?' open':'')+'">'
-    + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
+    + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="pc-num">'+(i+1)+'</span><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
     + '<span class="pc-meta">'+esc(c.ip)+' &middot; v'+esc(c.version)+'</span></button>'
     + '<div class="pc-body"><div class="activity"><div class="browser">'+esc(c.current_browser||"Tidak aktif")+'</div>'
     + '<div class="title">'+esc(c.current_title||"Belum ada aktivitas")+'</div>'
