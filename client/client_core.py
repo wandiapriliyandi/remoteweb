@@ -156,7 +156,7 @@ class ClientEngine:
                         if self.on_banner and now - last >= 60:
                             self._last_block_banner[matched_rule] = now
                             try:
-                                self.on_banner(f"Situs ini diblokir admin: {matched_rule}")
+                                self.on_banner(f"PERINGATAN\nSitus ini diblokir admin: {matched_rule}")
                             except Exception:
                                 pass
 

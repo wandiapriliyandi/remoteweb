@@ -82,14 +82,22 @@ def show_banner_window(text: str):
     sw = win.winfo_screenwidth()
     width = min(sw - 40, 900)
     x = (sw - width) // 2
-    win.geometry(f"{width}x120+{x}+18")
-    win.configure(bg="#0b3b5c", highlightbackground="#38bdf8", highlightthickness=2)
-    tk.Label(win, text="PESAN DARI ADMIN", bg="#0b3b5c", fg="#7dd3fc",
-             font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=18, pady=(12, 0))
-    tk.Label(win, text=text, bg="#0b3b5c", fg="#ffffff", font=("Segoe UI", 16, "bold"),
+    warning = text.startswith("PERINGATAN")
+    if warning:
+        text = text.split("\n", 1)[1] if "\n" in text else text
+    bg = "#7f1d1d" if warning else "#0b3b5c"
+    border = "#ef4444" if warning else "#38bdf8"
+    label = "⚠ PERINGATAN — SITUS DIBLOKIR" if warning else "PESAN DARI ADMIN"
+    label_fg = "#fecaca" if warning else "#7dd3fc"
+    win.geometry(f"{width}x130+{x}+18")
+    win.configure(bg=bg, highlightbackground=border, highlightthickness=3 if warning else 2)
+    tk.Label(win, text=label, bg=bg, fg=label_fg,
+             font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=18, pady=(12, 0))
+    tk.Label(win, text=text, bg=bg, fg="#ffffff", font=("Segoe UI", 17, "bold"),
              wraplength=width - 110, justify="left").pack(anchor="w", padx=18, pady=(2, 12))
-    tk.Button(win, text="Tutup", command=win.destroy, bg="#0369a1", fg="#ffffff",
-              activebackground="#0284c7", activeforeground="#ffffff", relief="flat",
+    tk.Button(win, text="Tutup", command=win.destroy,
+              bg="#b91c1c" if warning else "#0369a1", fg="#ffffff",
+              activebackground="#dc2626" if warning else "#0284c7", activeforeground="#ffffff", relief="flat",
               font=("Segoe UI", 11, "bold"), padx=16, pady=6, cursor="hand2").place(
                   relx=1.0, rely=0.5, anchor="e", x=-14)
     win.lift()
