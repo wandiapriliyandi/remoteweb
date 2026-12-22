@@ -192,7 +192,7 @@ export class Hub {
       rules: await this.rules(),
       clients: Object.values(clients)
         .filter((c) => online.has(c.client_id))
-        .map((c) => Object.assign({}, c, { ip: c.ip === "Cloudflare" ? "" : (c.ip || "") }))
+        .map((c) => { const { history_live, ...rest } = c; return Object.assign({}, rest, { ip: c.ip === "Cloudflare" ? "" : (c.ip || "") }); })
         .sort((a, b) => String(a.hostname).localeCompare(String(b.hostname))),
     };
   }

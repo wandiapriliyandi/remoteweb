@@ -156,6 +156,7 @@ class ClientEngine:
                     # History dicatat ke file lokal saja. Nanti malam file
                     # itu di-post ke Cloudflare sekali, kalau ada isinya.
                     if title != last_reported_title or is_blocked:
+                        last_reported_title = title
                         self._append_history({
                             "time": time.strftime("%Y-%m-%d %H:%M:%S"),
                             "browser": browser_name,
