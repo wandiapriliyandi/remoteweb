@@ -113,6 +113,7 @@ export class Hub {
       return json({ ok: false, error: "Token client salah." }, 401);
     }
     const pair = new WebSocketPair();
+    pair[1].serializeAttachment({ public_ip: request.headers.get("CF-Connecting-IP") || "" });
     this.state.acceptWebSocket(pair[1]);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -124,11 +125,13 @@ export class Hub {
     const clients = await this.clientsMap();
     if (type === "REGISTER") {
       const cid = String(payload.client_id || crypto.randomUUID().slice(0, 12));
-      ws.serializeAttachment({ client_id: cid });
+      const prevAtt = ws.deserializeAttachment() || {};
+      ws.serializeAttachment({ client_id: cid, public_ip: prevAtt.public_ip || "" });
       clients[cid] = Object.assign({}, clients[cid], {
         client_id: cid,
         hostname: String(payload.hostname || "Unknown-PC"),
-        ip: "Cloudflare",
+        ip: String(payload.ip || ""),
+        public_ip: String(prevAtt.public_ip || ""),
         version: String(payload.version || "1.0.0"),
         connected_at: new Date().toISOString(),
         current_browser: "", current_title: "", current_url: "",
@@ -168,6 +171,7 @@ export class Hub {
       rules: await this.rules(),
       clients: Object.values(clients)
         .filter((c) => online.has(c.client_id))
+        .map((c) => Object.assign({}, c, { ip: c.ip === "Cloudflare" ? "" : (c.ip || "") }))
         .sort((a, b) => String(a.hostname).localeCompare(String(b.hostname))),
     };
   }

@@ -123,8 +123,9 @@ function clientCard(c,i){
     if(c.update_status) st='<div class="status-line">'+esc(c.update_status)+'</div>';
     return '<div class="card'+(openClients[c.client_id]?' open':'')+'">'
       + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="pc-num">'+(i+1)+'</span><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
-      + '<span class="pc-meta">online \u00B7 v'+esc(c.version)+'</span></button>'
-      + '<div class="pc-body"><div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'+st+'</div>'
+      + '<span class="pc-meta">'+esc(c.ip||c.public_ip||"IP belum ada")+' \u00B7 v'+esc(c.version)+'</span></button>'
+      + '<div class="pc-body"><div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'
+      + '<div class="url">IP lokal: '+esc(c.ip||"-")+(c.public_ip?' \u00B7 IP publik: '+esc(c.public_ip):"")+'</div>'+st+'</div>'
       + '<div class="row">'
       + '<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
       + '<button data-act="force_close" data-mode="window" data-id="'+esc(c.client_id)+'">Tutup Jendela</button>'
