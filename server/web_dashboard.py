@@ -113,7 +113,8 @@ textarea:focus,select:focus{outline:2px solid var(--sky);outline-offset:1px}
       <input id="ruleInput" type="text" placeholder="Contoh: youtube" autocomplete="off" aria-label="Kata kunci atau situs terlarang">
       <button class="primary" type="submit">Tambah</button>
     </form>
-    <div class="note">Perubahan langsung dikirim ke semua PC client.</div>
+    <div class="note">Ini aturan global, bawaan semua PC. Filter khusus diatur di detail tiap PC. Push ke semua membuat semua PC ikut aturan global ini, akses khusus per PC dihapus.</div>
+    <div class="row"><button id="btnPushAll" type="button">Push Aturan Global ke Semua Client</button></div>
   </div>
 </main>
 <div id="toast" role="status"></div>
@@ -310,6 +311,10 @@ document.getElementById("bannerForm").addEventListener("submit",function(ev){
   });
 });
 document.getElementById("btnRefresh").addEventListener("click",refresh);
+document.getElementById("btnPushAll").addEventListener("click",function(){
+  if(!confirm("Push aturan global ke semua client? Akses khusus per PC akan dihapus, semua ikut aturan global.")) return;
+  post({action:"push_all_rules"},"Aturan global dikirim ke semua client.");
+});
 document.getElementById("btnHistory").addEventListener("click",function(){
   var box=document.getElementById("historyBox");
   box.textContent="Menarik riwayat langsung dari PC client...";

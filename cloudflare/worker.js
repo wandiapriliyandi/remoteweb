@@ -283,6 +283,14 @@ export class Hub {
       if (online.has(clientId)) await this.pushRules(clientId);
       return [true, ""];
     }
+    if (action === "push_all_rules") {
+      // Push ke semua: semua client ikut aturan global, akses khusus
+      // per client dihapus sampai diubah lagi per client sesudahnya.
+      await this.state.storage.put("client_rules", {});
+      const rules = await this.rules();
+      this.broadcast(msg("UPDATE_RULES", { rules }));
+      return [true, ""];
+    }
     if (action === "add_rule" || action === "remove_rule") {
       const rule = String(data.rule || "").trim().toLowerCase();
       if (!rule) return [false, "Aturannya kosong."];
