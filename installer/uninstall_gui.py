@@ -16,27 +16,43 @@ APP_CLIENT_NAME = "RemotePCWebMonitorClient"
 APP_SERVER_NAME = "RemotePCWebMonitorServer"
 
 def get_install_dir() -> str:
+    """Folder instalasi lama per-user (AppData)."""
     local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
     return os.path.join(local_app_data, "RemotePCWebMonitor")
 
+
+def get_machine_install_dir() -> str:
+    """Folder instalasi semua-user (Program Files, sejak v1.12.0)."""
+    program_files = os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles", r"C:\Program Files")
+    return os.path.join(program_files, "RemotePCWebMonitor")
+
+
+def get_machine_data_dir() -> str:
+    program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+    return os.path.join(program_data, "RemotePCWebMonitor")
+
 def is_client_installed() -> bool:
-    return os.path.exists(os.path.join(get_install_dir(), "ClientAgent.exe"))
+    return (
+        os.path.exists(os.path.join(get_machine_install_dir(), "ClientAgent.exe"))
+        or os.path.exists(os.path.join(get_install_dir(), "ClientAgent.exe"))
+    )
 
 def is_server_installed() -> bool:
     return os.path.exists(os.path.join(get_install_dir(), "ServerAdmin.exe"))
 
 def is_autostart_active() -> bool:
-    try:
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_RUN_PATH, 0, winreg.KEY_READ)
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
         try:
-            winreg.QueryValueEx(key, APP_CLIENT_NAME)
-            winreg.CloseKey(key)
-            return True
-        except FileNotFoundError:
+            key = winreg.OpenKey(hive, REG_RUN_PATH, 0, winreg.KEY_READ)
+            try:
+                winreg.QueryValueEx(key, APP_CLIENT_NAME)
+                return True
+            except FileNotFoundError:
+                pass
+            finally:
+                winreg.CloseKey(key)
+        except Exception:
             pass
-        winreg.CloseKey(key)
-    except Exception:
-        pass
     return False
 
 def perform_uninstall(remove_config: bool = True) -> tuple[bool, str]:
@@ -51,43 +67,89 @@ def perform_uninstall(remove_config: bool = True) -> tuple[bool, str]:
         except Exception:
             pass
 
-    # 2. Hapus pendaftaran Windows Startup (Run Registry)
-    for app_name in [APP_CLIENT_NAME, APP_SERVER_NAME]:
-        try:
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_RUN_PATH, 0, winreg.KEY_SET_VALUE)
-            winreg.DeleteValue(key, app_name)
-            winreg.CloseKey(key)
-        except FileNotFoundError:
-            pass
-        except Exception as e:
-            errors.append(f"Gagal menghapus startup registry: {e}")
+    # 2. Hapus pendaftaran Windows Startup (Run Registry HKLM semua user + HKCU lama)
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for app_name in [APP_CLIENT_NAME, APP_SERVER_NAME]:
+            try:
+                key = winreg.OpenKey(hive, REG_RUN_PATH, 0, winreg.KEY_SET_VALUE)
+                winreg.DeleteValue(key, app_name)
+                winreg.CloseKey(key)
+            except FileNotFoundError:
+                pass
+            except Exception as e:
+                errors.append(f"Gagal menghapus startup registry: {e}")
 
-    # 3. Hapus pendaftaran Windows Apps & Features (Uninstall Registry)
+    # 3. Hapus pendaftaran Windows Apps & Features (HKLM + HKCU lama)
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            winreg.DeleteKey(hive, REG_UNINSTALL_PATH)
+        except Exception:
+            pass
+
+    # 3b. Hapus tugas terjadwal update SYSTEM
     try:
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, REG_UNINSTALL_PATH)
-    except FileNotFoundError:
-        pass
+        subprocess.run(
+            ["schtasks", "/delete", "/tn", "RemotePCWebMonitorUpdate", "/f"],
+            capture_output=True, creationflags=0x08000000, timeout=30,
+        )
     except Exception:
         pass
 
     # 4. Hapus shortcut Desktop
-    desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-    for name in ["Client Agent - Web Monitor.lnk", "Server Admin - Web Monitor.lnk"]:
-        sc_path = os.path.join(desktop, name)
-        if os.path.exists(sc_path):
-            try:
-                os.remove(sc_path)
-            except Exception as e:
-                errors.append(f"Gagal menghapus shortcut desktop: {e}")
+    desktops = [
+        os.path.join(os.path.expanduser("~"), "Desktop"),
+        os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"), "Desktop"),
+    ]
+    for desktop in desktops:
+        for name in ["Client Agent - Web Monitor.lnk", "Server Admin - Web Monitor.lnk"]:
+            sc_path = os.path.join(desktop, name)
+            if os.path.exists(sc_path):
+                try:
+                    os.remove(sc_path)
+                except Exception as e:
+                    errors.append(f"Gagal menghapus shortcut desktop: {e}")
 
     # 5. Hapus shortcut Start Menu
-    appdata_roaming = os.environ.get("APPDATA", os.path.expanduser("~\\AppData\\Roaming"))
-    start_menu = os.path.join(appdata_roaming, r"Microsoft\Windows\Start Menu\Programs", "RemotePCWebMonitor")
-    if os.path.exists(start_menu):
+    start_menus = [
+        os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"),
+                     r"Microsoft\Windows\Start Menu\Programs", "RemotePCWebMonitor"),
+        os.path.join(os.environ.get("APPDATA", os.path.expanduser("~\\AppData\\Roaming")),
+                     r"Microsoft\Windows\Start Menu\Programs", "RemotePCWebMonitor"),
+    ]
+    for start_menu in start_menus:
+        if os.path.exists(start_menu):
+            try:
+                shutil.rmtree(start_menu, ignore_errors=True)
+            except Exception as e:
+                errors.append(f"Gagal menghapus Start Menu: {e}")
+
+    # 6a. Hapus folder instalasi semua-user (Program Files) + data mesin
+    # (ProgramData). Bila uninstaller jalan dari folder itu, penghapusan
+    # ditunda lewat batch seperti jalur AppData di bawah.
+    machine_dir = get_machine_install_dir()
+    current_exe0 = sys.executable if getattr(sys, 'frozen', False) else os.path.abspath(__file__)
+    running_from_machine = False
+    try:
+        running_from_machine = os.path.commonpath([current_exe0, machine_dir]) == machine_dir
+    except Exception:
+        pass
+    if os.path.isdir(machine_dir) and not running_from_machine:
+        shutil.rmtree(machine_dir, ignore_errors=True)
+        if os.path.isdir(machine_dir):
+            errors.append("Folder Program Files belum terhapus (butuh hak admin).")
+    if remove_config and os.path.isdir(get_machine_data_dir()):
+        shutil.rmtree(get_machine_data_dir(), ignore_errors=True)
+    if running_from_machine:
+        temp_dir0 = os.environ.get("TEMP", os.path.expanduser("~\\AppData\\Local\\Temp"))
+        bat0 = os.path.join(temp_dir0, "cleanup_remoteweb_machine.bat")
         try:
-            shutil.rmtree(start_menu, ignore_errors=True)
-        except Exception as e:
-            errors.append(f"Gagal menghapus Start Menu: {e}")
+            with open(bat0, "w", encoding="utf-8") as f:
+                f.write("@echo off\ntimeout /t 1 /nobreak > nul\n"
+                        f'rd /s /q "{machine_dir}" > nul 2>&1\n'
+                        'del "%~f0" > nul 2>&1\n')
+            subprocess.Popen(["cmd.exe", "/c", bat0], creationflags=0x08000000)
+        except Exception:
+            pass
 
     # 6. Hapus folder instalasi di Local AppData
     if os.path.exists(install_dir):
@@ -172,7 +234,7 @@ class UninstallerApp(ctk.CTk):
 
         lbl_details = ctk.CTkLabel(
             card_status,
-            text=f"• PC Client Agent: {client_status}\n• PC Server Admin: {server_status}\n• Windows Startup: {autostart_status}\n• Lokasi: {get_install_dir()}",
+            text=f"• PC Client Agent: {client_status}\n• PC Server Admin: {server_status}\n• Windows Startup: {autostart_status}\n• Lokasi: {get_machine_install_dir()} (semua user) / {get_install_dir()} (lama)",
             font=ctk.CTkFont(size=12),
             text_color="#cbd5e1",
             justify="left"
@@ -193,7 +255,7 @@ class UninstallerApp(ctk.CTk):
 
         lbl_items = ctk.CTkLabel(
             card_opts,
-            text="✓ Menghentikan proses aplikasi yang aktif di latar belakang\n✓ Menghapus pendaftaran otomatis saat PC dinyalakan (Registry)\n✓ Menghapus shortcut di Desktop dan Start Menu\n✓ Menghapus seluruh file program di AppData",
+            text="✓ Menghentikan proses aplikasi yang aktif di latar belakang\n✓ Menghapus auto-start semua user (HKLM) + tugas update SYSTEM\n✓ Menghapus shortcut di Desktop dan Start Menu\n✓ Menghapus file program di Program Files, ProgramData, dan AppData",
             font=ctk.CTkFont(size=11),
             text_color="#94a3b8",
             justify="left"

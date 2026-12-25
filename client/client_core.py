@@ -36,13 +36,15 @@ from client.browser_watcher import (
     close_entire_window,
     find_top_browser_window
 )
-from client.config import load_client_config, save_client_config, get_config_file
+from client.config import load_client_config, save_client_config, save_machine_config, get_config_file
 from client.updater import perform_auto_update, should_skip_update_attempt, mark_update_attempt
 
 class ClientEngine:
     def __init__(self):
         self.config = load_client_config()
         self.client_id = self.config.get("client_id")
+        self.client_id_base = self.config.get("client_id_base") or self.client_id
+        self.username = self.config.get("username", "")
         self.server_ip = self.config.get("server_ip", "127.0.0.1")
         self.server_port = self.config.get("server_port", 8765)
         self.hostname = socket.gethostname()
@@ -119,6 +121,11 @@ class ClientEngine:
         self.server_port = int(port)
         self.config["server_ip"] = self.server_ip
         self.config["server_port"] = self.server_port
+        if self.config.get("machine_wide"):
+            # Alamat bersama semua user hanya bisa diubah admin.
+            if not save_machine_config(self.config):
+                self.log("PERINGATAN: alamat server bersama tidak tersimpan (butuh hak admin). "
+                         "Perubahan hanya berlaku sesi ini; jalankan Setup Client sebagai admin untuk mengubahnya permanen.")
         save_client_config(self.config)
         self._has_logged_connect = False
         shown = self.server_uri().split("?")[0]
@@ -237,7 +244,9 @@ class ClientEngine:
             return ""
         base, _, query = uri[6:].partition("?")
         host = base.split("/")[0]
-        return f"https://{host}/history?{query}&client_id={self.client_id}&hostname={self.hostname}"
+        from urllib.parse import quote
+        return (f"https://{host}/history?{query}&client_id={quote(str(self.client_id))}"
+                f"&hostname={quote(str(self.hostname))}&username={quote(str(self.username))}")
 
     def post_history_if_any(self) -> bool:
         """Post file history ke Cloudflare sekali; kosong = tidak kirim apa-apa."""
@@ -305,6 +314,8 @@ class ClientEngine:
                     # Registrasi ke server dengan menyertakan versi
                     reg_msg = create_message(TYPE_REGISTER, {
                         "client_id": self.client_id,
+                        "base_client_id": self.client_id_base,
+                        "username": self.username,
                         "hostname": self.hostname,
                         "ip": self.get_local_ip(),
                         "rules_count": len(self.watcher.blocked_keywords),

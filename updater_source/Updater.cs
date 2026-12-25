@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace RemoteWebMonitor
@@ -11,6 +14,13 @@ namespace RemoteWebMonitor
         [STAThread]
         static void Main(string[] args)
         {
+            // Mode instalasi semua-user: dijalankan tugas terjadwal SYSTEM,
+            // memasang update yang diminta client user biasa ke Program Files.
+            if (args.Length >= 1 && args[0] == "--apply-request")
+            {
+                ApplyMachineUpdateRequest();
+                return;
+            }
             // Penggunaan: Updater.exe <PID_PROSES_LAMA> <PATH_FILE_BARU> <PATH_FILE_TARGET> [ARGUMEN_TAMBAHAN]
             if (args.Length < 3)
             {
@@ -162,5 +172,104 @@ namespace RemoteWebMonitor
             }
             catch { }
         }
+        // ---- Update level mesin (semua user) ----
+        // Client user biasa menulis request.json di folder update bersama dan
+        // menjalankan tugas SYSTEM ini. File baru HANYA dipasang bila SHA-256-nya
+        // persis digest resmi ClientAgent.exe pada rilis GitHub versi itu, jadi
+        // user biasa tidak bisa menitipkan exe sembarang untuk dipasang SYSTEM.
+        static string JsonField(string json, string field)
+        {
+            Match m = Regex.Match(json ?? "", "\"" + field + "\"\\s*:\\s*\"([^\"]*)\"");
+            return m.Success ? m.Groups[1].Value : "";
+        }
+
+        static string OfficialClientDigest(string version)
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            using (WebClient wc = new WebClient())
+            {
+                wc.Headers.Add("User-Agent", "RemoteWebMonitor-Updater/1.0");
+                wc.Headers.Add("Accept", "application/vnd.github+json");
+                string json = wc.DownloadString(
+                    "https://api.github.com/repos/wandiapriliyandi/remoteweb/releases/tags/v" + version);
+                int nameAt = json.IndexOf("\"name\": \"ClientAgent.exe\"", StringComparison.Ordinal);
+                if (nameAt < 0) return "";
+                string tail = json.Substring(nameAt, Math.Min(4000, json.Length - nameAt));
+                Match m = Regex.Match(tail, "\"digest\": \"sha256:([0-9a-fA-F]{64})\"");
+                return m.Success ? m.Groups[1].Value.ToLowerInvariant() : "";
+            }
+        }
+
+        static string Sha256Hex(string path)
+        {
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream fs = File.OpenRead(path))
+            {
+                byte[] hash = sha.ComputeHash(fs);
+                return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
+        static void WriteDoneFlag(string updateDir, string username, string version, bool ok)
+        {
+            try
+            {
+                string user = Regex.Replace((username ?? "").ToLowerInvariant(), "[^a-z0-9_-]+", "-").Trim('-');
+                if (user.Length == 0) user = "user";
+                File.WriteAllText(
+                    Path.Combine(updateDir, "done_" + user + ".json"),
+                    "{\"version\":\"" + version + "\",\"ok\":" + (ok ? "true" : "false") + "}");
+            }
+            catch { }
+        }
+
+        static void ApplyMachineUpdateRequest()
+        {
+            string updateDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "RemotePCWebMonitor", "update");
+            string requestPath = Path.Combine(updateDir, "request.json");
+            string version = "", username = "";
+            string renamedOld = "";
+            string targetFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ClientAgent.exe");
+            try
+            {
+                string json = File.ReadAllText(requestPath);
+                version = JsonField(json, "version");
+                username = JsonField(json, "username");
+                string newFile = JsonField(json, "new_file").Replace("\\\\", "\\");
+                string requestedTarget = JsonField(json, "target_file").Replace("\\\\", "\\");
+                if (!Regex.IsMatch(version, "^[0-9]+\\.[0-9]+\\.[0-9]+$")) throw new Exception("versi tidak valid");
+                if (!string.Equals(Path.GetFullPath(requestedTarget), Path.GetFullPath(targetFile),
+                        StringComparison.OrdinalIgnoreCase)) throw new Exception("target tidak cocok");
+                if (!File.Exists(newFile) || !File.Exists(targetFile)) throw new Exception("file tidak ada");
+
+                string official = OfficialClientDigest(version);
+                if (official.Length == 0) throw new Exception("digest resmi tidak terbaca");
+                if (Sha256Hex(newFile) != official) throw new Exception("hash tidak cocok");
+
+                // Exe lama mungkin sedang jalan di sesi user lain: rename dulu
+                // (diizinkan Windows), baru salin file baru ke nama resmi.
+                renamedOld = targetFile + ".old_" + DateTime.Now.Ticks.ToString();
+                File.Move(targetFile, renamedOld);
+                try
+                {
+                    File.Copy(newFile, targetFile, false);
+                }
+                catch
+                {
+                    if (!File.Exists(targetFile) && File.Exists(renamedOld)) File.Move(renamedOld, targetFile);
+                    throw;
+                }
+                try { File.Delete(newFile); } catch { }
+                try { File.Delete(requestPath); } catch { }
+                WriteDoneFlag(updateDir, username, version, true);
+            }
+            catch
+            {
+                WriteDoneFlag(updateDir, username, version, false);
+            }
+        }
+
     }
 }

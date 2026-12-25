@@ -13,6 +13,7 @@ from shared.protocol import APP_VERSION
 from client.client_core import ClientEngine
 from client.autostart import (
     is_autostart_enabled,
+    is_machine_autostart_enabled,
     enable_autostart,
     disable_autostart,
     ensure_autostart
@@ -157,7 +158,9 @@ class ClientApp(ctk.CTk):
         # Self-healing auto-start: daftarkan ulang bila entri registry hilang/basi,
         # kecuali pengguna sendiri yang mematikannya lewat switch (tersimpan di config).
         autostart_status = ensure_autostart(self.engine.config.get("autostart_enabled", True))
-        if autostart_status == "fixed":
+        if autostart_status == "machine":
+            self._append_log("Auto-start aktif untuk SEMUA user PC ini (terdaftar level mesin); client jalan otomatis di user mana pun yang login.")
+        elif autostart_status == "fixed":
             self._append_log("Auto-start Windows dipulihkan otomatis (entri startup sebelumnya hilang/basi).")
         elif autostart_status == "blocked":
             self._append_log("PERINGATAN: Auto-start terdaftar tapi dimatikan di Task Manager > Startup apps. Aktifkan lagi dari sana agar client jalan saat PC nyala.")
@@ -495,7 +498,14 @@ class ClientApp(ctk.CTk):
 
     def _refresh_autostart_switch(self):
         """Samakan tampilan switch dengan keadaan registry + pilihan pengguna."""
-        if self.engine.config.get("autostart_enabled", True) and is_autostart_enabled():
+        if is_machine_autostart_enabled():
+            # Level mesin: berlaku semua user, hanya admin/installer yang mengubah.
+            self.switch_autostart.select()
+            self.switch_autostart.configure(
+                state="disabled",
+                text="Jalankan otomatis di SEMUA user PC ini (diatur installer/admin)",
+            )
+        elif self.engine.config.get("autostart_enabled", True) and is_autostart_enabled():
             self.switch_autostart.select()
         else:
             self.switch_autostart.deselect()
@@ -573,6 +583,35 @@ class ClientApp(ctk.CTk):
         self.txt_log.insert("end", entry)
         self.txt_log.see("end")
 
+_SINGLE_INSTANCE_MUTEX = None
+
+def _acquire_single_instance() -> bool:
+    """Satu client per sesi user Windows.
+
+    HKLM Run + shortcut/entri lama bisa meluncurkan client dua kali di sesi
+    yang sama; yang kedua keluar. Sesi user lain tetap boleh jalan sendiri.
+    Mutex Local\\ = per sesi. Sesudah update, instance baru menunggu sebentar
+    instance lama keluar sebelum menyerah.
+    """
+    global _SINGLE_INSTANCE_MUTEX
+    try:
+        import ctypes
+        import time as _time
+        kernel32 = ctypes.windll.kernel32
+        for _ in range(24):
+            handle = kernel32.CreateMutexW(None, False, r"Local\RemotePCWebMonitorClient")
+            if not handle:
+                return True  # gagal membuat mutex: jangan halangi client jalan
+            if kernel32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
+                _SINGLE_INSTANCE_MUTEX = handle
+                return True
+            kernel32.CloseHandle(handle)
+            _time.sleep(0.5)
+        return False
+    except Exception:
+        return True
+
+
 def run_client_gui():
     if len(sys.argv) >= 3 and sys.argv[1] == "--banner":
         show_banner_window(sys.argv[2][:500])
@@ -594,6 +633,8 @@ def run_client_gui():
         except Exception:
             pass
 
+    if not _acquire_single_instance():
+        return  # client sudah jalan di sesi user ini
     app = ClientApp(start_minimized=start_minimized)
     app.mainloop()
 

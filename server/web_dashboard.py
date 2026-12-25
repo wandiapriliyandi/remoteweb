@@ -11,59 +11,68 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RemoteWebMonitor</title>
 <style>
-:root{--bg:#0b1220;--panel:#111c30;--panel2:#16233c;--line:#22334f;--text:#e8eef7;--muted:#93a5bd;--sky:#38bdf8;--green:#4ade80;--red:#f87171;--amber:#fbbf24}
+:root{color-scheme:light dark;--bg:#f4f1ea;--surface:#fffdf8;--surface2:#f7f3ea;--line:rgba(60,50,30,.12);--text:#211d16;--muted:#7a7263;--accent:#c2613f;--accent-soft:#f6e3d8;--green:#2e9e5b;--green-soft:#e2f2e6;--red:#c0392b;--red-soft:#f9e4e0;--amber:#b97d10;--amber-soft:#f7ecd2;--shadow:0 1px 2px rgba(60,45,20,.05),0 8px 24px rgba(60,45,20,.07)}
+@media (prefers-color-scheme:dark){:root{--bg:#171512;--surface:#221f1a;--surface2:#2a2620;--line:rgba(255,240,214,.12);--text:#f2ece1;--muted:#a89d8a;--accent:#e08a63;--accent-soft:#3d2c22;--green:#5cc98a;--green-soft:#22392a;--red:#ef8a7d;--red-soft:#402824;--amber:#e5b95c;--amber-soft:#3d3420;--shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.35)}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.45}
-header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 16px 10px;z-index:5}
-h1{font-size:19px;margin:0;letter-spacing:.2px}
-h1 .shield{color:var(--sky)}
-.sub{color:var(--muted);font-size:13px;margin-top:2px}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:6px;vertical-align:1px}
-.dot.off{background:var(--red)}
-main{padding:14px 16px 40px;max-width:760px;margin:0 auto}
-h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);margin:22px 0 10px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
-.pc-top{display:flex;justify-content:space-between;gap:10px;align-items:center}
-.pc-head{width:100%;text-align:left;background:none;border:none;padding:2px 0;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:10px}
-.pc-head .left{display:flex;align-items:center;gap:8px;min-width:0}
-.chev{color:var(--sky);font-size:15px;transition:transform .18s ease;flex:none}
-.pc-num{flex:none;min-width:26px;height:26px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);color:var(--sky);font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+header{position:sticky;top:0;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line);padding:16px 18px 12px;z-index:5}
+h1{font-size:20px;margin:0;letter-spacing:-.2px;display:flex;align-items:center;gap:10px}
+h1 .shield{display:inline-flex;width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,var(--accent),#8a4b8f);color:#fff;align-items:center;justify-content:center;font-size:17px;box-shadow:var(--shadow)}
+.sub{color:var(--muted);font-size:13px;margin-top:6px;display:flex;align-items:center;gap:2px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:7px;box-shadow:0 0 0 3px var(--green-soft)}
+.dot.off{background:var(--red);box-shadow:0 0 0 3px var(--red-soft)}
+main{padding:16px 14px 44px;max-width:780px;margin:0 auto}
+h2{font-size:12.5px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted);margin:26px 4px 10px;font-weight:700}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.pc-card{padding:0;overflow:hidden}
+.pc-head{width:100%;text-align:left;background:none;border:none;padding:16px;min-height:44px;display:flex;align-items:center;gap:12px;cursor:pointer;color:var(--text);font:inherit}
+.pc-tile{flex:none;width:46px;height:46px;border-radius:15px;background:linear-gradient(145deg,var(--accent-soft),var(--surface2));border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:21px}
+.pc-main{flex:1;min-width:0}
+.pc-name{font-weight:700;font-size:16.5px;letter-spacing:-.2px;word-break:break-word}
+.pc-meta{color:var(--muted);font-size:12.5px;margin-top:1px;word-break:break-word}
+.pill{flex:none;display:inline-flex;align-items:center;gap:6px;background:var(--green-soft);color:var(--green);font-size:12px;font-weight:700;border-radius:999px;padding:5px 11px}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green)}
+.chev{flex:none;color:var(--muted);font-size:16px;transition:transform .18s ease}
 .card.open .chev{transform:rotate(90deg)}
-.pc-body{display:none}
+.pc-body{display:none;padding:0 16px 16px}
 .card.open .pc-body{display:block}
-.pc-name{font-weight:700;font-size:16px;word-break:break-word}
-.pc-meta{color:var(--muted);font-size:12.5px;white-space:nowrap}
-.activity{margin-top:8px;background:var(--panel2);border-radius:10px;padding:10px 12px}
-.activity .browser{color:var(--sky);font-size:12.5px;font-weight:600}
+.session{background:var(--surface2);border:1px solid var(--line);border-radius:16px;padding:13px;margin-top:10px}
+.session-head{display:flex;align-items:center;gap:10px}
+.avatar{flex:none;width:34px;height:34px;border-radius:50%;background:linear-gradient(145deg,var(--accent),#8a4b8f);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;text-transform:uppercase}
+.session-user{font-weight:700;font-size:14.5px;word-break:break-word}
+.session-meta{color:var(--muted);font-size:12px}
+.activity{margin-top:10px;background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:10px 12px}
+.activity .browser{color:var(--accent);font-size:12.5px;font-weight:700}
 .activity .title{margin-top:2px;word-break:break-word}
 .activity .url{color:var(--muted);font-size:12.5px;word-break:break-all;margin-top:2px}
 .blocked{color:var(--red);font-weight:700;font-size:12.5px;margin-top:6px}
-.status-line{color:var(--amber);font-size:12.5px;margin-top:6px}
+.status-line{color:var(--amber);font-size:12.5px;margin-top:6px;font-weight:600}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-button{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;cursor:pointer;min-height:44px}
+button{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:999px;padding:9px 15px;font-size:13.5px;font-weight:600;cursor:pointer;min-height:40px;font-family:inherit}
 button:active{transform:translateY(1px)}
-button.primary{background:#0369a1;border-color:#0369a1;color:#fff}
-button.danger{background:#7f1d1d;border-color:#991b1b;color:#fecaca}
-button.warn{background:#713f12;border-color:#854d0e;color:#fde68a}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{background:var(--red-soft);border-color:transparent;color:var(--red)}
+button.warn{background:var(--amber-soft);border-color:transparent;color:var(--amber)}
 button:disabled{opacity:.5;cursor:not-allowed}
-.empty{border:1px dashed var(--line);border-radius:14px;padding:26px 16px;text-align:center;color:var(--muted)}
+.empty{border:1.5px dashed var(--line);border-radius:20px;padding:30px 18px;text-align:center;color:var(--muted);background:var(--surface)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{display:inline-flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:7px 8px 7px 14px;font-weight:600}
-.chip button{min-height:32px;padding:2px 10px;border-radius:999px;background:#7f1d1d;border-color:#991b1b;color:#fecaca;font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--line);border-radius:999px;padding:7px 8px 7px 14px;font-weight:600}
+.chip button{min-height:30px;padding:2px 10px;background:var(--red-soft);border-color:transparent;color:var(--red);font-size:12.5px}
 .addrule{display:flex;gap:8px;margin-top:12px}
-.addrule input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:15px}
-.addrule input:focus{outline:2px solid var(--sky);outline-offset:1px}
-#toast{position:fixed;left:16px;right:16px;bottom:16px;background:#1e293b;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:none;z-index:9;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.addrule input{flex:1;min-width:0;background:var(--surface2);border:1px solid var(--line);border-radius:13px;color:var(--text);padding:11px 13px;font-size:15px;font-family:inherit}
+.addrule input:focus{outline:2px solid var(--accent);outline-offset:1px}
+#toast{position:fixed;left:16px;right:16px;bottom:16px;background:var(--text);color:var(--bg);border-radius:16px;padding:13px 15px;display:none;z-index:9;box-shadow:var(--shadow);font-weight:600}
 #toast.show{display:block}
 .note{color:var(--muted);font-size:12.5px;margin-top:8px}
-.link-item{display:block;padding:10px 12px;margin-top:8px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none}
-.link-item:active{border-color:var(--sky)}
+.link-item{display:block;padding:11px 13px;margin-top:8px;background:var(--surface);border:1px solid var(--line);border-radius:13px;color:var(--text);text-decoration:none}
 .link-item .lt{font-weight:600;word-break:break-word}
-.link-item .lu{color:var(--sky);font-size:12.5px;word-break:break-all;margin-top:2px}
-textarea,select{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:15px;font-family:inherit}
+.link-item .lu{color:var(--accent);font-size:12.5px;word-break:break-all;margin-top:2px}
+textarea,select,input[type="date"]{width:100%;background:var(--surface2);border:1px solid var(--line);border-radius:13px;color:var(--text);padding:11px 13px;font-size:15px;font-family:inherit}
 textarea{min-height:76px;resize:vertical}
-textarea:focus,select:focus{outline:2px solid var(--sky);outline-offset:1px}
+textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
 .banner-form{display:grid;gap:10px}
+.filter-input{width:100%;box-sizing:border-box;margin-top:8px;background:var(--surface2);border:1px solid var(--line);border-radius:13px;color:var(--text);padding:11px 13px;font-size:14.5px;font-family:inherit}
+.section-title{font-weight:700;margin-top:16px}
 </style>
 </head>
 <body>
@@ -109,7 +118,7 @@ textarea:focus,select:focus{outline:2px solid var(--sky);outline-offset:1px}
   <h2>Laporan Harian</h2>
   <div class="card">
     <div class="row" style="margin-top:0">
-      <input id="reportDate" type="date" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text)">
+      <input id="reportDate" type="date" style="flex:1">
       <button id="btnReport" type="button" class="primary">Lihat Laporan</button>
     </div>
     <div id="reportBox" class="note">PC online, situs terlarang yang dibuka, dan jam aktif per PC.</div>
@@ -176,67 +185,96 @@ function linksHtml(c){
   (c.links_recent||[]).forEach(function(e){ add(e,"Terakhir"); });
   return html||'<div class="note">Tidak ada link terbaca saat diminta.</div>';
 }
-function clientCard(c,i){
-  if(state && state.mode==="cloud"){
-    var st="";
-    if(c.update_status) st='<div class="status-line">'+esc(c.update_status)+'</div>';
-    return '<div class="card'+(openClients[c.client_id]?' open':'')+'">'
-      + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="pc-num">'+(i+1)+'</span><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
-      + '<span class="pc-meta">'+esc(c.ip||c.public_ip||"IP belum ada")+' \u00B7 v'+esc(c.version)+'</span></button>'
-      + '<div class="pc-body"><div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'
-      + '<div class="url">IP lokal: '+esc(c.ip||"-")+(c.public_ip?' \u00B7 IP publik: '+esc(c.public_ip):"")+'</div>'+st+'</div>'
-      + '<div style="margin-top:10px"><b>Link yang dibuka</b>'+linksHtml(c)+'</div>'
-      + '<div style="margin-top:12px"><b>Filter khusus PC ini</b>'
-      + '<div class="note">Aturan global tetap bawaan. Isi akses khusus untuk mengizinkan situs tertentu di PC ini saja, atau blokir tambahan khusus PC ini. Pisahkan dengan koma.</div>'
-      + '<div class="note" style="margin-top:6px">Berlaku sekarang: '+esc((c.effective_rules||[]).join(", ")||"-")+'</div>'
-      + '<input id="allow-'+esc(c.client_id)+'" placeholder="Akses khusus, mis. youtube" value="'+esc((c.own_allow||[]).join(", "))+'" style="width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text)">'
-      + '<input id="block-'+esc(c.client_id)+'" placeholder="Blokir tambahan, mis. detik.com" value="'+esc((c.own_block||[]).join(", "))+'" style="width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text)">'
-      + '<div class="row"><button class="primary" data-act="set_client_rules" data-id="'+esc(c.client_id)+'">Simpan Filter PC Ini</button></div></div>'
-      + '<div class="row">'
-      + '<button class="primary" data-act="request_links" data-id="'+esc(c.client_id)+'">Lihat Link Dibuka</button>'
-      + '<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
-      + '<button data-act="force_close" data-mode="window" data-id="'+esc(c.client_id)+'">Tutup Jendela</button>'
-      + '<button data-act="update_client" data-id="'+esc(c.client_id)+'">Perbarui</button>'
-      + '<button data-act="cleanup_client" data-id="'+esc(c.client_id)+'">Bersihkan</button>'
-      + '<button class="danger" data-act="power" data-power="shutdown" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Matikan</button>'
-      + '<button class="danger" data-act="power" data-power="restart" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Restart</button>'
-      + '<button data-act="power" data-power="cancel" data-id="'+esc(c.client_id)+'">Batalkan</button>'
-      + '</div></div></div>';
+function pcGroups(){
+  // Satu kartu per PC: sesi client tiap user Windows dikelompokkan di dalamnya.
+  var map={}, order=[];
+  (state.clients||[]).forEach(function(c){
+    var key=c.base_client_id||c.client_id;
+    if(!map[key]){ map[key]={key:key,hostname:c.hostname,sessions:[]}; order.push(map[key]); }
+    map[key].sessions.push(c);
+  });
+  order.sort(function(a,b){return String(a.hostname).localeCompare(String(b.hostname));});
+  return order;
+}
+function sessionLabel(c){
+  return c.hostname+(c.username?" \u00B7 "+c.username:"");
+}
+function sessionActions(c,cloud){
+  var name=esc(sessionLabel(c));
+  return '<div class="row">'
+    +(cloud?'<button class="primary" data-act="request_links" data-id="'+esc(c.client_id)+'">Lihat Link Dibuka</button>':"")
+    +'<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
+    +'<button data-act="force_close" data-mode="window" data-id="'+esc(c.client_id)+'">Tutup Jendela</button>'
+    +'<button data-act="update_client" data-id="'+esc(c.client_id)+'">Perbarui</button>'
+    +'<button data-act="cleanup_client" data-id="'+esc(c.client_id)+'">Bersihkan</button>'
+    +'<button class="danger" data-act="power" data-power="shutdown" data-id="'+esc(c.client_id)+'" data-name="'+name+'">Matikan</button>'
+    +'<button class="danger" data-act="power" data-power="restart" data-id="'+esc(c.client_id)+'" data-name="'+name+'">Restart</button>'
+    +'<button data-act="power" data-power="cancel" data-id="'+esc(c.client_id)+'">Batalkan</button>'
+    +'</div>';
+}
+function sessionHtml(c,cloud){
+  var user=c.username||"User Windows";
+  var initial=esc(user.trim().charAt(0)||"U");
+  var head='<div class="session"><div class="session-head"><span class="avatar">'+initial+'</span>'
+    +'<span><div class="session-user">'+esc(user)+'</div>'
+    +'<div class="session-meta">'+esc(c.ip||c.public_ip||"IP belum ada")+' \u00B7 v'+esc(c.version)+'</div></span></div>';
+  if(cloud){
+    var st=c.update_status?'<div class="status-line">'+esc(c.update_status)+'</div>':"";
+    return head
+      +'<div class="activity"><div class="title">Terhubung ke Cloudflare, menunggu perintah.</div>'
+      +'<div class="url">IP lokal: '+esc(c.ip||"-")+(c.public_ip?' \u00B7 IP publik: '+esc(c.public_ip):"")+'</div>'+st+'</div>'
+      +'<div class="section-title">Link yang dibuka</div>'+linksHtml(c)
+      +sessionActions(c,true)+'</div>';
   }
-  var blocked = c.is_last_blocked ? '<div class="blocked">Terakhir diblokir'+(c.last_matched_rule?": "+esc(c.last_matched_rule):"")+'</div>' : "";
-  var status = "";
-  if(c.update_status) status += '<div class="status-line">Update: '+esc(c.update_status)+'</div>';
-  if(c.power_status) status += '<div class="status-line">'+esc(c.power_status)+'</div>';
-  return '<div class="card'+(openClients[c.client_id]?' open':'')+'">'
-    + '<button type="button" class="pc-head" data-toggle="'+esc(c.client_id)+'" aria-expanded="'+(!!openClients[c.client_id])+'"><span class="left"><span class="pc-num">'+(i+1)+'</span><span class="chev">&#9656;</span><span class="pc-name">'+esc(c.hostname)+'</span></span>'
-    + '<span class="pc-meta">'+esc(c.ip)+' &middot; v'+esc(c.version)+'</span></button>'
-    + '<div class="pc-body"><div class="activity"><div class="browser">'+esc(c.current_browser||"Tidak aktif")+'</div>'
-    + '<div class="title">'+esc(c.current_title||"Belum ada aktivitas")+'</div>'
-    + (c.current_url?'<div class="url">'+esc(c.current_url)+'</div>':"")
-    + blocked + status + '</div>'
-    + '<div class="row">'
-    + '<button data-act="force_close" data-mode="tab" data-id="'+esc(c.client_id)+'">Tutup Tab</button>'
-    + '<button data-act="force_close" data-mode="window" data-id="'+esc(c.client_id)+'">Tutup Jendela</button>'
-    + '<button data-act="update_client" data-id="'+esc(c.client_id)+'">Perbarui</button>'
-    + '<button data-act="cleanup_client" data-id="'+esc(c.client_id)+'">Bersihkan</button>'
-    + '<button class="danger" data-act="power" data-power="shutdown" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Matikan</button>'
-    + '<button class="danger" data-act="power" data-power="restart" data-id="'+esc(c.client_id)+'" data-name="'+esc(c.hostname)+'">Restart</button>'
-    + '<button data-act="power" data-power="cancel" data-id="'+esc(c.client_id)+'">Batalkan</button>'
-    + '</div></div></div>';
+  var blocked=c.is_last_blocked?'<div class="blocked">Terakhir diblokir'+(c.last_matched_rule?": "+esc(c.last_matched_rule):"")+'</div>':"";
+  var status="";
+  if(c.update_status) status+='<div class="status-line">Update: '+esc(c.update_status)+'</div>';
+  if(c.power_status) status+='<div class="status-line">'+esc(c.power_status)+'</div>';
+  return head
+    +'<div class="activity"><div class="browser">'+esc(c.current_browser||"Tidak aktif")+'</div>'
+    +'<div class="title">'+esc(c.current_title||"Belum ada aktivitas")+'</div>'
+    +(c.current_url?'<div class="url">'+esc(c.current_url)+'</div>':"")
+    +blocked+status+'</div>'
+    +sessionActions(c,false)+'</div>';
+}
+function clientCard(g,i){
+  var cloud=!!(state && state.mode==="cloud");
+  var users=g.sessions.map(function(c){return c.username;}).filter(Boolean);
+  var first=g.sessions[0]||{};
+  var meta=(users.length?users.join(", "):"1 sesi user")
+    +' \u00B7 '+esc(first.ip||first.public_ip||"IP belum ada")+' \u00B7 v'+esc(first.version||"");
+  var body=g.sessions.map(function(c){return sessionHtml(c,cloud);}).join("");
+  if(cloud){
+    // Filter khusus per PC (berlaku semua user PC ini), disimpan per ID PC.
+    body+='<div class="section-title">Filter khusus PC ini (semua user)</div>'
+      +'<div class="note">Aturan global tetap bawaan. Isi akses khusus untuk mengizinkan situs tertentu di PC ini saja, atau blokir tambahan khusus PC ini. Pisahkan dengan koma.</div>'
+      +'<div class="note">Berlaku sekarang: '+esc((first.effective_rules||[]).join(", ")||"-")+'</div>'
+      +'<input class="filter-input" id="allow-'+esc(g.key)+'" placeholder="Akses khusus, mis. youtube" value="'+esc((first.own_allow||[]).join(", "))+'">'
+      +'<input class="filter-input" id="block-'+esc(g.key)+'" placeholder="Blokir tambahan, mis. detik.com" value="'+esc((first.own_block||[]).join(", "))+'">'
+      +'<div class="row"><button class="primary" data-act="set_client_rules" data-id="'+esc(g.key)+'">Simpan Filter PC Ini</button></div>';
+  }
+  return '<div class="card pc-card'+(openClients[g.key]?' open':'')+'">'
+    +'<button type="button" class="pc-head" data-toggle="'+esc(g.key)+'" aria-expanded="'+(!!openClients[g.key])+'">'
+    +'<span class="pc-tile" aria-hidden="true">&#128187;</span>'
+    +'<span class="pc-main"><span class="pc-name">'+esc(g.hostname)+'</span>'
+    +'<div class="pc-meta">'+meta+'</div></span>'
+    +'<span class="pill">Online</span><span class="chev">&#9656;</span></button>'
+    +'<div class="pc-body">'+body+'</div></div>';
 }
 function render(){
   var dot=document.getElementById("connDot"), txt=document.getElementById("connText");
   if(!state){ dot.className="dot off"; txt.textContent="Tidak terhubung ke server PC. Periksa WiFi yang sama, lalu muat ulang."; return; }
   dot.className="dot";
+  var groups=pcGroups();
   txt.textContent = state.mode==="cloud"
-    ? "Terhubung ke hub Cloudflare \u00B7 "+state.clients.length+" PC client online"
-    : "Terhubung ke server PC v"+state.version+" \u00B7 "+state.clients.length+" PC client online";
+    ? "Terhubung ke hub Cloudflare \u00B7 "+groups.length+" PC \u00B7 "+state.clients.length+" sesi user online"
+    : "Terhubung ke server PC v"+state.version+" \u00B7 "+groups.length+" PC \u00B7 "+state.clients.length+" sesi user online";
   var box=document.getElementById("clients");
-  box.innerHTML = state.clients.length ? state.clients.map(clientCard).join("")
+  box.innerHTML = groups.length ? groups.map(clientCard).join("")
     : '<div class="empty">Belum ada PC client yang terhubung.<br>Pastikan ClientAgent berjalan di PC target dan WiFi/LAN-nya sama.</div>';
   var target=document.getElementById("bannerTarget"), prev=target.value;
-  target.innerHTML='<option value="all">Semua PC client ('+state.clients.length+')</option>'
-    + state.clients.map(function(c,i){return '<option value="'+esc(c.client_id)+'">'+(i+1)+'. '+esc(c.hostname)+(c.ip?' \u00B7 '+esc(c.ip):"")+'</option>';}).join("");
+  target.innerHTML='<option value="all">Semua PC client ('+state.clients.length+' sesi)</option>'
+    + state.clients.map(function(c,i){return '<option value="'+esc(c.client_id)+'">'+(i+1)+'. '+esc(sessionLabel(c))+(c.ip?' \u00B7 '+esc(c.ip):"")+'</option>';}).join("");
   target.value=[].some.call(target.options,function(o){return o.value===prev;})?prev:"all";
   var rules=document.getElementById("rules");
   rules.innerHTML = state.rules.length ? state.rules.map(function(r){
@@ -331,7 +369,7 @@ document.getElementById("btnReport").addEventListener("click",function(){
       box.innerHTML=d.clients.map(function(c,i){
         var blocked=c.blocked.length?c.blocked.map(function(b){
           return esc(b.rule)+" x"+b.count+" ("+esc(b.times.join(", "))+")";}).join("<br>"):"tidak ada";
-        return "<div style=\"margin-top:10px\"><b>"+(i+1)+". "+esc(c.hostname)+"</b> — "
+        return "<div style=\"margin-top:10px\"><b>"+(i+1)+". "+esc(c.hostname)+(c.username?" \u00B7 "+esc(c.username):"")+"</b> — "
           +(c.online?"online":"offline")+"<br>Situs terlarang dibuka: "+blocked
           +"<br>Jam aktif: "+(c.active_hours.length?esc(c.active_hours.join(", ")): "-")
           +(c.first_activity?"<br>Aktivitas "+esc(c.first_activity)+" - "+esc(c.last_activity)
@@ -352,7 +390,7 @@ document.getElementById("btnHistory").addEventListener("click",function(){
     fetch("/api/history",{headers:authHeaders()}).then(function(r){return r.json();}).then(function(j){
       var live=j.live||[], batches=j.batches||[], html="";
       function section(title,b){
-        var h='<div style="margin-top:12px"><b>'+esc(b.hostname||b.client_id)+'</b> <span class="note">'+esc(title)+" \u00B7 "+esc(b.received_at||"")+'</span></div>';
+        var h='<div style="margin-top:12px"><b>'+esc(b.hostname||b.client_id)+(b.username?" \u00B7 "+esc(b.username):"")+'</b> <span class="note">'+esc(title)+" \u00B7 "+esc(b.received_at||"")+'</span></div>';
         var entries=(b.entries||[]).slice(-50).reverse();
         if(!entries.length) h+='<div class="note">Tidak ada entri riwayat.</div>';
         entries.forEach(function(e){

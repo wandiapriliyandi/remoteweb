@@ -123,6 +123,14 @@ def get_updater_exe_path() -> str:
     tidak pernah sampai ke PC client yang sudah lama terpasang.
     """
     import shutil
+    # Instalasi semua-user: Updater.exe resmi di samping ClientAgent.exe
+    # (Program Files, dijalankan tugas SYSTEM). Jangan diganti dari bundle.
+    if getattr(sys, "frozen", False):
+        beside = os.path.join(os.path.dirname(sys.executable), "Updater.exe")
+        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        if os.path.abspath(sys.executable).lower().startswith(os.path.abspath(program_files).lower()) \
+                and os.path.exists(beside):
+            return beside
     app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser(r"~\AppData\Local"))
     inst_updater = os.path.join(app_data, "RemotePCWebMonitor", "Updater.exe")
 
@@ -390,6 +398,85 @@ def cleanup_other_copies(target_path: str):
     except Exception:
         pass
 
+
+UPDATE_TASK_NAME = "RemotePCWebMonitorUpdate"
+
+
+def is_machine_install(target_exe_path: str) -> bool:
+    """True bila ClientAgent terpasang level mesin di Program Files
+    (user biasa tidak bisa menimpa file-nya sendiri saat update)."""
+    program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+    try:
+        return os.path.abspath(target_exe_path).lower().startswith(
+            os.path.abspath(program_files).lower() + os.sep
+        )
+    except Exception:
+        return False
+
+
+def _done_flag_path() -> str:
+    import re
+    from client.config import get_update_dir, current_username
+    user = re.sub(r"[^a-z0-9_-]+", "-", current_username().lower()).strip("-") or "user"
+    return os.path.join(get_update_dir(), f"done_{user}.json")
+
+
+def request_machine_update(new_exe_path: str, target_exe_path: str, version: str,
+                           timeout: float = 90.0) -> bool:
+    """Minta tugas terjadwal SYSTEM memasang update ke Program Files.
+
+    Client user biasa hanya menulis permintaan di folder update bersama;
+    Updater.exe (SYSTEM) memverifikasi ulang SHA-256 file baru terhadap
+    digest resmi rilis GitHub sebelum menimpa ClientAgent.exe. Client ini
+    tetap hidup menunggu penanda selesai, lalu meluncurkan versi baru.
+    """
+    import json
+    try:
+        from client.config import get_update_dir, current_username
+        update_dir = get_update_dir()
+        os.makedirs(update_dir, exist_ok=True)
+        done_flag = _done_flag_path()
+        try:
+            os.remove(done_flag)
+        except Exception:
+            pass
+        request = {
+            "version": version,
+            "new_file": os.path.abspath(new_exe_path),
+            "target_file": os.path.abspath(target_exe_path),
+            "username": current_username(),
+            "requested_at": time.time(),
+        }
+        with open(os.path.join(update_dir, "request.json"), "w", encoding="utf-8") as f:
+            json.dump(request, f)
+        run = subprocess.run(
+            ["schtasks", "/run", "/tn", UPDATE_TASK_NAME],
+            capture_output=True, creationflags=0x08000000, timeout=30,
+        )
+        if run.returncode != 0:
+            _append_update_log(
+                "Tugas update SYSTEM tidak bisa dijalankan "
+                f"(schtasks kode {run.returncode}); update level mesin gagal. "
+                "Pasang ulang Setup Client sebagai admin untuk memperbaikinya."
+            )
+            return False
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                with open(done_flag, "r", encoding="utf-8") as f:
+                    done = json.load(f)
+                if str(done.get("version", "")) == str(version):
+                    return bool(done.get("ok"))
+            except Exception:
+                pass
+            time.sleep(1.0)
+        _append_update_log("Update level mesin tidak selesai dalam batas waktu; client lama tetap jalan.")
+        return False
+    except Exception as e:
+        _append_update_log(f"Update level mesin gagal: {type(e).__name__}: {e}")
+        return False
+
+
 def perform_auto_update(
     download_url: str,
     on_status: Optional[Callable[..., None]] = None,
@@ -454,6 +541,24 @@ def perform_auto_update(
 
     # Update harus bersih dari yang lama: hapus salinan duplikat & sisa .old_* sebelum menimpa
     cleanup_other_copies(target_exe)
+
+    # Instalasi semua-user (Program Files): user biasa tidak bisa menimpa
+    # exe sendiri, jadi pemasangan dilakukan tugas SYSTEM terverifikasi hash.
+    if is_machine_install(target_exe):
+        if request_machine_update(new_exe, target_exe, version):
+            try:
+                subprocess.Popen([target_exe, "--minimized"], cwd=os.path.dirname(target_exe))
+            except Exception:
+                pass
+            time.sleep(0.5)
+            os._exit(0)
+            return True
+        if on_status:
+            try:
+                on_status("failed", 0, "Update level mesin gagal; jalankan Setup Client sebagai admin.")
+            except TypeError:
+                on_status("failed", 0)
+        return False
 
     # Jalankan script batch detached
     if run_detached_updater_batch(new_exe, target_exe):

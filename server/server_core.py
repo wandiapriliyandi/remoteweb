@@ -43,9 +43,11 @@ except (ImportError, ModuleNotFoundError):
 
 class ClientSession:
     """Menyimpan data sesi dan aktivitas live dari PC Client."""
-    def __init__(self, websocket: WebSocketServerProtocol, client_id: str, hostname: str, ip: str, version: str = "1.0.0"):
+    def __init__(self, websocket: WebSocketServerProtocol, client_id: str, hostname: str, ip: str, version: str = "1.0.0", username: str = "", base_client_id: str = ""):
         self.websocket = websocket
         self.client_id = client_id
+        self.base_client_id = base_client_id or client_id
+        self.username = username
         self.hostname = hostname
         self.ip = ip
         self.version = version
@@ -378,11 +380,15 @@ class RemoteServerEngine:
                     client_id = payload.get("client_id", temp_id)
                     hostname = payload.get("hostname", "Unknown-PC")
                     client_version = payload.get("version", "1.0.0")
-                    client_session = ClientSession(websocket, client_id, hostname, remote_ip, version=client_version)
+                    client_session = ClientSession(
+                        websocket, client_id, hostname, remote_ip, version=client_version,
+                        username=str(payload.get("username", "") or ""),
+                        base_client_id=str(payload.get("base_client_id", "") or client_id),
+                    )
                     
                     self.clients[client_id] = client_session
                     self.ws_to_id[websocket] = client_id
-                    self.log(f"🟢 PC Client Terhubung: {hostname} ({remote_ip}) [Versi: v{client_version}]")
+                    self.log(f"🟢 PC Client Terhubung: {hostname}" + (f" · user {client_session.username}" if client_session.username else "") + f" ({remote_ip}) [Versi: v{client_version}]")
 
                     if self.active_rules:
                         sync_msg = create_message(TYPE_UPDATE_RULES, {"rules": self.active_rules})
@@ -475,6 +481,8 @@ class RemoteServerEngine:
             "clients": [
                 {
                     "client_id": c.client_id,
+                    "base_client_id": c.base_client_id,
+                    "username": c.username,
                     "hostname": c.hostname,
                     "ip": c.ip,
                     "version": c.version,

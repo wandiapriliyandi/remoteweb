@@ -41,16 +41,19 @@ export class Hub {
   async clientRulesMap() {
     return (await this.state.storage.get("client_rules")) || {};
   }
-  async effectiveRules(clientId) {
+  async effectiveRules(clientId, baseClientId) {
     const global = await this.rules();
-    const own = (await this.clientRulesMap())[clientId] || {};
+    const map = await this.clientRulesMap();
+    // Filter khusus diatur per PC (base_client_id); sesi user mewarisinya.
+    // Entri lama per client_id sesi tetap dihormati bila ada.
+    const own = map[clientId] || (baseClientId ? map[baseClientId] : null) || {};
     const allow = new Set(own.allow || []);
     const out = global.filter((r) => !allow.has(r));
     for (const r of own.block || []) if (!out.includes(r)) out.push(r);
     return out;
   }
-  async pushRules(clientId) {
-    const rules = await this.effectiveRules(clientId);
+  async pushRules(clientId, baseClientId) {
+    const rules = await this.effectiveRules(clientId, baseClientId);
     this.sendTo(clientId, msg("UPDATE_RULES", { rules }));
     return rules;
   }
@@ -98,6 +101,7 @@ export class Hub {
       const batches = (await this.state.storage.get("history")) || [];
       batches.push({
         client_id: url.searchParams.get("client_id") || "",
+        username: url.searchParams.get("username") || "",
         hostname: url.searchParams.get("hostname") || "",
         received_at: new Date().toISOString(),
         entries: body.trim().split("\n").slice(0, 2000).map((line) => {
@@ -156,7 +160,7 @@ export class Hub {
           }
         }
         return {
-          client_id: c.client_id, hostname: c.hostname, online: online.has(c.client_id),
+          client_id: c.client_id, username: c.username || "", hostname: c.hostname, online: online.has(c.client_id),
           last_seen: online.has(c.client_id) ? "" : (c.connected_at || ""),
           version: c.version || "", total_entries: entries.length,
           blocked: Object.values(blockedMap).sort((a, b) => b.count - a.count),
@@ -198,6 +202,8 @@ export class Hub {
       ws.serializeAttachment({ client_id: cid, public_ip: prevAtt.public_ip || "" });
       clients[cid] = Object.assign({}, clients[cid], {
         client_id: cid,
+        base_client_id: String(payload.base_client_id || cid),
+        username: String(payload.username || ""),
         hostname: String(payload.hostname || "Unknown-PC"),
         ip: String(payload.ip || ""),
         public_ip: String(prevAtt.public_ip || ""),
@@ -208,7 +214,7 @@ export class Hub {
         update_status: "", power_status: "", links_current: null, links_recent: [], links_at: "",
       });
       await this.state.storage.put("clients", clients);
-      const rules = await this.effectiveRules(cid);
+      const rules = await this.effectiveRules(cid, clients[cid].base_client_id);
       ws.send(msg("UPDATE_RULES", { rules }));
       return;
     }
@@ -256,10 +262,11 @@ export class Hub {
       clients: await Promise.all(Object.values(clients)
         .filter((c) => online.has(c.client_id))
         .map(async (c) => { const { history_live, ...rest } = c;
-          const own = (await this.clientRulesMap())[c.client_id] || { block: [], allow: [] };
+          const rulesMap = await this.clientRulesMap();
+          const own = rulesMap[c.client_id] || rulesMap[c.base_client_id] || { block: [], allow: [] };
           return Object.assign({}, rest, { ip: c.ip === "Cloudflare" ? "" : (c.ip || ""),
             own_block: own.block || [], own_allow: own.allow || [],
-            effective_rules: await this.effectiveRules(c.client_id) }); }))
+            effective_rules: await this.effectiveRules(c.client_id, c.base_client_id) }); }))
         .then((list) => list.sort((a, b) => String(a.hostname).localeCompare(String(b.hostname)))),
     };
   }
@@ -317,7 +324,13 @@ export class Hub {
       const map = await this.clientRulesMap();
       map[clientId] = { block: clean(data.block), allow: clean(data.allow) };
       await this.state.storage.put("client_rules", map);
-      if (online.has(clientId)) await this.pushRules(clientId);
+      // clientId dari dashboard = ID PC (base): dorong ke semua sesi user PC itu.
+      const allClients = await this.clientsMap();
+      for (const c of Object.values(allClients)) {
+        if (online.has(c.client_id) && (c.client_id === clientId || c.base_client_id === clientId)) {
+          await this.pushRules(c.client_id, c.base_client_id);
+        }
+      }
       return [true, ""];
     }
     if (action === "push_all_rules") {
@@ -340,7 +353,8 @@ export class Hub {
         rules = rules.filter((r) => r !== rule);
       }
       await this.state.storage.put("rules", rules);
-      for (const id of online) await this.pushRules(id);
+      const allClients2 = await this.clientsMap();
+      for (const id of online) await this.pushRules(id, (allClients2[id] || {}).base_client_id);
       return [true, ""];
     }
     if (action === "update_all" || action === "update_client") {
@@ -375,14 +389,17 @@ export class Hub {
 
 const LOGIN_HTML = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>RemoteWebMonitor</title>
-<style>body{margin:0;background:#0b1220;color:#e8eef7;font-family:system-ui,sans-serif;padding:28px 20px}
-input{width:100%;box-sizing:border-box;background:#111c30;border:1px solid #22334f;border-radius:10px;color:#e8eef7;padding:12px;font-size:16px;margin:10px 0}
-button{width:100%;background:#0369a1;border:0;border-radius:10px;color:#fff;padding:13px;font-size:16px;font-weight:700;cursor:pointer}
-p{color:#93a5bd}</style></head><body>
-<h2>RemoteWebMonitor</h2><p>Masukkan kode akses admin untuk mengontrol PC client.</p>
+<style>:root{color-scheme:light dark;--bg:#f4f1ea;--surface:#fffdf8;--line:rgba(60,50,30,.12);--text:#211d16;--muted:#7a7263;--accent:#c2613f}
+@media (prefers-color-scheme:dark){:root{--bg:#171512;--surface:#221f1a;--line:rgba(255,240,214,.12);--text:#f2ece1;--muted:#a89d8a;--accent:#e08a63}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;padding:28px 18px}
+.card{max-width:420px;margin:8vh auto 0;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 10px 30px rgba(60,45,20,.10)}
+h2{margin:0 0 6px;font-size:21px}p{color:var(--muted);margin:0}
+input{width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:13px;color:var(--text);padding:13px;font-size:16px;margin:16px 0 12px}
+button{width:100%;background:var(--accent);border:0;border-radius:999px;color:#fff;padding:14px;font-size:16px;font-weight:700;cursor:pointer}</style></head><body>
+<div class="card"><h2>RemoteWebMonitor</h2><p>Masukkan kode akses admin untuk mengontrol PC client.</p>
 <form onsubmit="location.href='/?token='+encodeURIComponent(document.getElementById('t').value.trim());return false">
 <input id="t" type="password" placeholder="Kode akses admin" autocomplete="current-password">
-<button type="submit">Masuk</button></form></body></html>`;
+<button type="submit">Masuk</button></form></div></body></html>`;
 
 export default {
   async fetch(request, env) {

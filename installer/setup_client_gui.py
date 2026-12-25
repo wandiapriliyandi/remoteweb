@@ -1,4 +1,10 @@
-"""Setup Installer Wizard Khusus untuk PC Client (Komputer Target)."""
+"""Setup Installer Wizard PC Client: pasang untuk SEMUA user PC (level mesin).
+
+Sejak v1.12.0 installer meminta hak admin sekali, memasang ClientAgent ke
+Program Files, konfigurasi bersama ke ProgramData, auto-start HKLM Run
+(jalan di user mana pun yang login), dan tugas terjadwal SYSTEM untuk
+update. Bukan lagi hanya user tempat instal.
+"""
 import os
 import sys
 import shutil
@@ -129,22 +135,29 @@ def create_windows_shortcut(target_exe: str, shortcut_path: str, description: st
             return False
 
 def register_startup(exe_path: str, app_name: str = "RemotePCWebMonitorClient"):
-    """Mendaftarkan client ke Windows Startup Registry dengan argumen --minimized."""
+    """Daftarkan auto-start untuk SEMUA user (HKLM Run) dan hapus entri lama
+    HKCU user installer agar client tidak jalan dobel di sesi itu."""
     try:
         reg_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_SET_VALUE)
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, reg_path, 0, winreg.KEY_SET_VALUE)
         winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, f'"{exe_path}" --minimized')
         winreg.CloseKey(key)
+        try:
+            key_user = winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_SET_VALUE)
+            winreg.DeleteValue(key_user, app_name)
+            winreg.CloseKey(key_user)
+        except Exception:
+            pass
         return True
     except Exception as e:
-        print(f"Gagal mendaftarkan startup: {e}")
+        print(f"Gagal mendaftarkan startup semua user: {e}")
         return False
 
 def register_uninstall_entry(install_dir: str, app_title: str = "Remote PC Web Monitor Client"):
     """Mendaftarkan aplikasi ke Windows Settings > Installed Apps (Control Panel)."""
     try:
         reg_path = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RemotePCWebMonitor"
-        key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, reg_path)
+        key = winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, reg_path)
         uninstall_exe = os.path.join(install_dir, "Uninstall.exe")
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, app_title)
         try:
@@ -160,6 +173,104 @@ def register_uninstall_entry(install_dir: str, app_title: str = "Remote PC Web M
         winreg.CloseKey(key)
     except Exception as e:
         print(f"Gagal mendaftarkan uninstaller ke Windows: {e}")
+
+
+def get_machine_install_dir() -> str:
+    program_files = os.environ.get("ProgramW6432") or os.environ.get("ProgramFiles", r"C:\Program Files")
+    return os.path.join(program_files, "RemotePCWebMonitor")
+
+
+def get_machine_data_dir() -> str:
+    program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+    return os.path.join(program_data, "RemotePCWebMonitor")
+
+
+def get_legacy_user_dir() -> str:
+    local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser(r"~\AppData\Local"))
+    return os.path.join(local_app_data, "RemotePCWebMonitor")
+
+
+def is_admin() -> bool:
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def relaunch_as_admin() -> bool:
+    """Minta UAC dan jalankan ulang installer sebagai admin. True bila berhasil diluncurkan."""
+    try:
+        import ctypes
+        if getattr(sys, "frozen", False):
+            exe, params = sys.executable, ""
+        else:
+            exe = sys.executable
+            params = f'"{os.path.abspath(__file__)}"'
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 1)
+        return rc > 32
+    except Exception:
+        return False
+
+
+def create_update_task(updater_path: str) -> bool:
+    """Tugas terjadwal SYSTEM 'RemotePCWebMonitorUpdate' untuk memasang update
+    ke Program Files atas permintaan client user biasa. Authenticated Users
+    diberi hak menjalankan tugas ini (bukan mengubahnya)."""
+    ps_path = updater_path.replace("'", "''")
+    script = (
+        "$ErrorActionPreference='Stop';"
+        f"$action=New-ScheduledTaskAction -Execute '{ps_path}' -Argument '--apply-request';"
+        "$principal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;"
+        "$settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable;"
+        "Register-ScheduledTask -TaskName 'RemotePCWebMonitorUpdate' -Action $action "
+        "-Principal $principal -Settings $settings -Force | Out-Null;"
+        "$svc=New-Object -ComObject Schedule.Service; $svc.Connect();"
+        "$task=$svc.GetFolder('\\').GetTask('RemotePCWebMonitorUpdate');"
+        "$task.SetSecurityDescriptor('D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGX;;;AU)',0)"
+    )
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True, creationflags=0x08000000, timeout=60,
+        )
+        if r.returncode == 0:
+            return True
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(
+            ["schtasks", "/create", "/tn", "RemotePCWebMonitorUpdate",
+             "/tr", f'"{updater_path}" --apply-request',
+             "/sc", "ONCE", "/st", "23:59", "/ru", "SYSTEM", "/rl", "HIGHEST", "/f"],
+            capture_output=True, creationflags=0x08000000, timeout=60,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def secure_machine_data(machine_config_path: str, update_dir: str):
+    """ACL data mesin: config hanya dibaca user biasa (token tidak bisa diubah),
+    folder update boleh ditulis user biasa untuk menitipkan permintaan update."""
+    try:
+        os.makedirs(update_dir, exist_ok=True)
+        subprocess.run(
+            ["icacls", update_dir, "/grant", "*S-1-5-32-545:(OI)(CI)M"],
+            capture_output=True, creationflags=0x08000000, timeout=30,
+        )
+    except Exception:
+        pass
+    try:
+        subprocess.run(
+            ["icacls", machine_config_path, "/inheritance:r",
+             "/grant", "*S-1-5-18:F", "/grant", "*S-1-5-32-544:F",
+             "/grant", "*S-1-5-32-545:R"],
+            capture_output=True, creationflags=0x08000000, timeout=30,
+        )
+    except Exception:
+        pass
+
 
 class ClientInstallerApp(ctk.CTk):
     def __init__(self):
@@ -181,9 +292,12 @@ class ClientInstallerApp(ctk.CTk):
         self.auto_start_var = ctk.BooleanVar(value=True)
         self.create_desktop_var = ctk.BooleanVar(value=False)
 
-        local_app_data = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
-        self.install_dir = os.path.join(local_app_data, "RemotePCWebMonitor")
-        self.is_already_installed = os.path.exists(os.path.join(self.install_dir, "ClientAgent.exe"))
+        self.install_dir = get_machine_install_dir()
+        self.legacy_dir = get_legacy_user_dir()
+        self.is_already_installed = (
+            os.path.exists(os.path.join(self.install_dir, "ClientAgent.exe"))
+            or os.path.exists(os.path.join(self.legacy_dir, "ClientAgent.exe"))
+        )
 
         self._build_ui()
 
@@ -252,7 +366,9 @@ class ClientInstallerApp(ctk.CTk):
         # Load IP yang sudah ada jika pernah dipasang
         default_ip = "127.0.0.1"
         default_port = 8765
-        cfg_path = os.path.join(self.install_dir, "client_config.json")
+        cfg_path = os.path.join(get_machine_data_dir(), "machine_config.json")
+        if not os.path.exists(cfg_path):
+            cfg_path = os.path.join(self.legacy_dir, "client_config.json")
         if os.path.exists(cfg_path):
             try:
                 with open(cfg_path, "r", encoding="utf-8") as f:
@@ -286,7 +402,7 @@ class ClientInstallerApp(ctk.CTk):
 
         self.chk_autostart = ctk.CTkCheckBox(
             card_opt,
-            text="Jalankan otomatis saat PC dinyalakan (Run on Windows Startup)",
+            text="Jalankan otomatis di SEMUA user PC ini saat login (HKLM Run)",
             variable=self.auto_start_var,
             font=ctk.CTkFont(size=12)
         )
@@ -294,7 +410,7 @@ class ClientInstallerApp(ctk.CTk):
 
         lbl_hint_autostart = ctk.CTkLabel(
             card_opt,
-            text="   ↳ Langsung aktif di System Tray tanpa membuka jendela di layar.",
+            text="   ↳ User mana pun yang login, client langsung aktif di System Tray.",
             font=ctk.CTkFont(size=11),
             text_color="#94a3b8"
         )
@@ -312,7 +428,7 @@ class ClientInstallerApp(ctk.CTk):
         card_info = ctk.CTkFrame(body, corner_radius=8, fg_color="#111827")
         card_info.pack(fill="x")
 
-        status_text = "💡 Informasi:\n• Client akan dipasang di AppData pengguna (tanpa perlu hak Admin/UAC).\n• Bekerja secara senyap di latar belakang dan menutup tab web terlarang."
+        status_text = "💡 Informasi:\n• Client dipasang untuk SEMUA user PC ini (Program Files, perlu hak Admin/UAC sekali).\n• Konfigurasi bersama di ProgramData; tiap user yang login client jalan otomatis.\n• Bekerja senyap di latar belakang dan menutup tab web terlarang."
         if self.is_already_installed:
             status_text += "\n• Status: Aplikasi saat ini SUDAH TERPASANG di komputer ini."
 
@@ -440,65 +556,95 @@ class ClientInstallerApp(ctk.CTk):
                         pass
                     break
 
-            # 3. Simpan konfigurasi IP server yang dimasukkan
-            config_path = os.path.join(install_dir, "client_config.json")
-            cfg = {
-                "client_id": str(uuid.uuid4())[:12],
-                "server_ip": server_ip,
-                "server_port": server_port,
-                "auto_minimize": True,
-                "cached_rules": [
-                    "youtube",
-                    "facebook",
-                    "instagram",
-                    "tiktok",
-                    "twitter",
-                    "roblox",
-                    "judi",
-                    "slot"
-                ]
-            }
-            if os.path.exists(config_path):
-                try:
-                    with open(config_path, "r", encoding="utf-8") as f:
-                        old_cfg = json.load(f)
-                        if "client_id" in old_cfg:
-                            cfg["client_id"] = old_cfg["client_id"]
-                        if "cached_rules" in old_cfg:
-                            cfg["cached_rules"] = old_cfg["cached_rules"]
-                except Exception:
-                    pass
+            # 3. Konfigurasi MESIN bersama semua user di ProgramData.
+            # client_id lama dipertahankan (dari config mesin / instalasi
+            # per-user lama) agar identitas PC di hub tidak berubah.
+            machine_dir = get_machine_data_dir()
+            os.makedirs(machine_dir, exist_ok=True)
+            machine_config_path = os.path.join(machine_dir, "machine_config.json")
+            legacy_config_path = os.path.join(self.legacy_dir, "client_config.json")
+            client_id = str(uuid.uuid4())[:12]
+            cached_rules = ["youtube", "facebook", "instagram", "tiktok",
+                            "twitter", "roblox", "judi", "slot"]
+            for old_path in (machine_config_path, legacy_config_path):
+                if os.path.exists(old_path):
+                    try:
+                        with open(old_path, "r", encoding="utf-8") as f:
+                            old_cfg = json.load(f)
+                        if old_cfg.get("client_id"):
+                            client_id = str(old_cfg["client_id"]).split("__")[0]
+                        if old_cfg.get("cached_rules"):
+                            cached_rules = old_cfg["cached_rules"]
+                        break
+                    except Exception:
+                        pass
+            with open(machine_config_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "client_id": client_id,
+                    "server_ip": server_ip,
+                    "server_port": server_port,
+                }, f, indent=4, ensure_ascii=False)
+            update_dir = os.path.join(machine_dir, "update")
+            secure_machine_data(machine_config_path, update_dir)
 
-            with open(config_path, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=4, ensure_ascii=False)
+            # Keadaan per-user installer: cache aturan saja, alamat/token
+            # tidak lagi disalin ke AppData user.
+            try:
+                os.makedirs(self.legacy_dir, exist_ok=True)
+                with open(legacy_config_path, "w", encoding="utf-8") as f:
+                    json.dump({
+                        "client_id": client_id,
+                        "auto_minimize": True,
+                        "autostart_enabled": True,
+                        "cached_rules": cached_rules,
+                    }, f, indent=4, ensure_ascii=False)
+            except Exception:
+                pass
 
-            # 4. Buat shortcut Start Menu
-            appdata_roaming = os.environ.get("APPDATA", os.path.expanduser("~\\AppData\\Roaming"))
-            start_menu_programs = os.path.join(appdata_roaming, r"Microsoft\Windows\Start Menu\Programs", "RemotePCWebMonitor")
+            # 4. Shortcut Start Menu untuk semua user (ProgramData)
+            program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+            start_menu_programs = os.path.join(
+                program_data, r"Microsoft\Windows\Start Menu\Programs", "RemotePCWebMonitor")
             os.makedirs(start_menu_programs, exist_ok=True)
             start_shortcut = os.path.join(start_menu_programs, f"{shortcut_title}.lnk")
             create_windows_shortcut(target_exe, start_shortcut, description=shortcut_title)
 
-            # Shortcut uninstaller di Start Menu
             if os.path.exists(uninst_target):
                 uninst_sc = os.path.join(start_menu_programs, "Copot Pemasangan (Uninstall).lnk")
                 create_windows_shortcut(uninst_target, uninst_sc, description="Copot Pemasangan Client")
                 register_uninstall_entry(install_dir, "Remote PC Web Monitor Client")
 
-            # 5. Buat shortcut desktop jika dipilih
+            # 5. Shortcut desktop publik (semua user) jika dipilih
             if self.create_desktop_var.get():
-                desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-                shortcut_path = os.path.join(desktop, f"{shortcut_title}.lnk")
+                public_dir = os.environ.get("PUBLIC", r"C:\Users\Public")
+                shortcut_path = os.path.join(public_dir, "Desktop", f"{shortcut_title}.lnk")
                 create_windows_shortcut(target_exe, shortcut_path, description=shortcut_title)
 
-            # 6. Daftarkan auto-start Windows jika dipilih
+            # 6. Auto-start semua user (HKLM) + tugas update SYSTEM
             if self.auto_start_var.get():
                 register_startup(target_exe)
+            task_ok = create_update_task(updater_target) if os.path.exists(updater_target) else False
 
-            # 7. Tampilkan pesan berhasil
-            success_msg = f"Instalasi Client Agent Berhasil!\n\nTarget Server: {server_ip}:{server_port}\nLokasi: {target_exe}"
+            # 7. Migrasi: hapus exe lama per-user agar tidak ada dua salinan
+            # yang berebut jalan (config per-user tetap, isinya keadaan user).
+            legacy_exe = os.path.join(self.legacy_dir, "ClientAgent.exe")
+            if os.path.exists(legacy_exe) and os.path.abspath(legacy_exe) != os.path.abspath(target_exe):
+                try:
+                    os.remove(legacy_exe)
+                except Exception:
+                    try:
+                        os.rename(legacy_exe, legacy_exe + f".old_{int(time.time())}")
+                    except Exception:
+                        pass
+
+            # 8. Tampilkan pesan berhasil
+            shown_server = server_ip.split("?")[0]
+            success_msg = (f"Instalasi Client Agent untuk SEMUA user Berhasil!\n\n"
+                           f"Target Server: {shown_server}:{server_port}\nLokasi: {target_exe}")
             if self.auto_start_var.get():
-                success_msg += "\nAuto-Start: AKTIF (di System Tray saat PC dinyalakan)"
+                success_msg += "\nAuto-Start: AKTIF di semua user (HKLM, langsung ke System Tray saat login)"
+            success_msg += ("\nUpdate otomatis: tugas SYSTEM terdaftar." if task_ok
+                            else "\nPERINGATAN: tugas update SYSTEM gagal dibuat; update berikutnya perlu Setup Client lagi.")
 
             if messagebox.askyesno("Instalasi Selesai", f"{success_msg}\n\nApakah Anda ingin langsung menjalankan aplikasi sekarang di latar belakang (System Tray)?"):
                 subprocess.Popen([target_exe, "--minimized"], cwd=install_dir)
@@ -509,6 +655,18 @@ class ClientInstallerApp(ctk.CTk):
             messagebox.showerror("Gagal Memasang", f"Terjadi kesalahan saat instalasi:\n{e}")
 
 def run_client_installer():
+    if not is_admin():
+        # Pasang untuk semua user butuh admin sekali (Program Files + HKLM).
+        if relaunch_as_admin():
+            return
+        root = ctk.CTk()
+        root.withdraw()
+        messagebox.showerror(
+            "Butuh Hak Admin",
+            "Memasang client untuk semua user PC ini butuh hak Admin.\n"
+            "Jalankan Setup Client lagi dan setujui permintaan UAC.")
+        root.destroy()
+        return
     app = ClientInstallerApp()
     app.mainloop()
 

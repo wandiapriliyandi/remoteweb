@@ -815,6 +815,95 @@ class TestCheckUpdateRetry(unittest.TestCase):
         self.assertEqual(calls["n"], 3)
 
 
+class TestMachineWideClient(unittest.TestCase):
+    """v1.12.0: client jalan di semua user PC (config mesin + sesi per user)."""
+
+    def test_session_client_id_per_user(self):
+        from client.config import session_client_id
+        self.assertEqual(session_client_id("abc123", "Budi Santoso"), "abc123__budi-santoso")
+        self.assertEqual(session_client_id("abc123", ""), "abc123")
+
+    def test_machine_config_merges_and_token_not_copied_to_user(self):
+        import json as _json
+        from unittest import mock
+        import client.config as cc
+        with tempfile.TemporaryDirectory() as td:
+            program_data = os.path.join(td, "ProgramData")
+            local_app = os.path.join(td, "LocalAppData")
+            machine_dir = os.path.join(program_data, "RemotePCWebMonitor")
+            os.makedirs(machine_dir)
+            with open(os.path.join(machine_dir, "machine_config.json"), "w") as f:
+                _json.dump({"client_id": "pcbase1",
+                            "server_ip": "wss://hub.example/client?token=RAHASIA",
+                            "server_port": 8765}, f)
+            env = {"PROGRAMDATA": program_data, "LOCALAPPDATA": local_app,
+                   "USERNAME": "santri1"}
+            with mock.patch.dict(os.environ, env):
+                cfg = cc.load_client_config()
+                self.assertTrue(cfg["machine_wide"])
+                self.assertEqual(cfg["client_id_base"], "pcbase1")
+                self.assertEqual(cfg["client_id"], "pcbase1__santri1")
+                self.assertEqual(cfg["username"], "santri1")
+                self.assertIn("token=RAHASIA", cfg["server_ip"])
+                cfg["cached_rules"] = ["youtube"]
+                self.assertTrue(cc.save_client_config(cfg))
+                with open(cc.get_config_file()) as f:
+                    user_raw = f.read()
+                # Token/alamat bersama tidak disalin ke file per-user.
+                self.assertNotIn("RAHASIA", user_raw)
+                self.assertNotIn("server_ip", user_raw)
+                self.assertIn("youtube", user_raw)
+
+    def test_legacy_per_user_config_still_works(self):
+        import json as _json
+        from unittest import mock
+        import client.config as cc
+        with tempfile.TemporaryDirectory() as td:
+            local_app = os.path.join(td, "LocalAppData")
+            user_dir = os.path.join(local_app, "RemotePCWebMonitor")
+            os.makedirs(user_dir)
+            with open(os.path.join(user_dir, "client_config.json"), "w") as f:
+                _json.dump({"client_id": "lama123", "server_ip": "192.168.1.10",
+                            "server_port": 8765, "cached_rules": []}, f)
+            env = {"PROGRAMDATA": os.path.join(td, "ProgramData"),
+                   "LOCALAPPDATA": local_app, "USERNAME": "budi"}
+            with mock.patch.dict(os.environ, env):
+                cfg = cc.load_client_config()
+                self.assertFalse(cfg["machine_wide"])
+                self.assertEqual(cfg["client_id"], "lama123")
+                self.assertEqual(cfg["server_ip"], "192.168.1.10")
+
+    def test_installer_machine_wide_markers(self):
+        # Bukti jalur semua-user ada di installer/autostart/updater (tidak bisa
+        # dijalankan di Linux, jadi yang diuji kontrak kodenya).
+        def read(rel):
+            with open(os.path.join(BASE_DIR, rel), encoding="utf-8") as f:
+                return f.read()
+        installer = read("installer/setup_client_gui.py")
+        self.assertIn("HKEY_LOCAL_MACHINE", installer)
+        self.assertIn("machine_config.json", installer)
+        self.assertIn("RemotePCWebMonitorUpdate", installer)
+        self.assertIn("get_machine_install_dir", installer)
+        autostart = read("client/autostart.py")
+        self.assertIn("is_machine_autostart_enabled", autostart)
+        updater_cs = read("updater_source/Updater.cs")
+        self.assertIn("--apply-request", updater_cs)
+        self.assertIn("OfficialClientDigest", updater_cs)
+        with open(os.path.join(BASE_DIR, "Setup_Client.spec"), encoding="utf-8") as f:
+            self.assertIn("uac_admin=True", f.read())
+
+    def test_dashboard_muse_cards_grouped_by_pc(self):
+        from server.web_dashboard import DASHBOARD_HTML
+        self.assertIn("pc-card", DASHBOARD_HTML)
+        self.assertIn("function pcGroups()", DASHBOARD_HTML)
+        self.assertIn("sessionHtml", DASHBOARD_HTML)
+        self.assertIn("prefers-color-scheme:dark", DASHBOARD_HTML)
+        # Semua aksi lama tetap ada.
+        for marker in ("request_links", "force_close", "update_client",
+                       "set_client_rules", "banner_all", "push_all_rules"):
+            self.assertIn(marker, DASHBOARD_HTML)
+
+
 def run_all_tests() -> bool:
     """Menjalankan seluruh suite pengujian dan mengembalikan status keberhasilan."""
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])

@@ -22,6 +22,7 @@
 - **Dynamic Web Filtering**: Blokir akses domain atau kata kunci terlarang secara otomatis di PC client.
 - **Remote Power Control**: Server Admin dapat mengirim perintah Shutdown, Restart, Sleep, Lock, dan Log Off ke PC Client secara remote.
 - **System Tray Mode**: Client berjalan senyap di System Tray dengan opsi auto-start saat Windows boot.
+- **Semua User PC (v1.12.0)**: `Setup_Client` memasang client level mesin (Program Files + auto-start HKLM + konfigurasi bersama ProgramData), jadi client jalan otomatis di user Windows mana pun yang login, bukan hanya user tempat instal. Dashboard menampilkan satu kartu per PC berisi sesi tiap user.
 - **Database Riwayat SQLite**: Pencatatan riwayat aktivitas penjelajahan web lengkap dengan filter pencarian dan ekspor ke laporan CSV/Excel.
 - **Auto-Update Cerdas**: Server dan Client mendukung pembaruan versi mandiri langsung dari GitHub Releases atau siaran server lokal.
 

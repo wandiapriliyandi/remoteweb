@@ -8,7 +8,7 @@ Aplikasi ini terdiri dari dua program desktop berbasis Python:
 
 ## 🚀 Keunggulan Metode Ini:
 - **Tanpa Edit File Hosts**: 100% aman bagi file sistem Windows.
-- **Tanpa Perlu Hak Akses Administrator (UAC)**: Dapat langsung berjalan lancar sebagai pengguna biasa.
+- **Pasang Sekali untuk Semua User (v1.12.0)**: Setup Client meminta hak Admin/UAC sekali saat memasang, sesudah itu client jalan otomatis sebagai pengguna biasa di user mana pun yang login (Program Files + HKLM Run + konfigurasi bersama di ProgramData). Update berikutnya tetap otomatis lewat tugas SYSTEM terverifikasi hash rilis resmi.
 - **Live Monitor**: Admin server bisa melihat langsung situs apa yang sedang dibuka oleh client.
 - **Deteksi Cepat**: Jika pengguna membuka kata kunci atau domain terlarang (misal: YouTube, Facebook, judi, game), tab browser langsung ditutup secara instan dalam hitungan milidetik.
 - **Auto-Startup Windows (Silent Tray)**: Otomatis berjalan dan terminimalkan langsung ke System Tray saat komputer baru dinyalakan tanpa memunculkan jendela, tanpa mengurangi performa.
@@ -24,7 +24,7 @@ Tersedia file installer di dalam folder `dist/`:
    - **Khusus Client Agent saja** (tidak dicampur dengan Server Admin).
    - Pengguna target tidak akan melihat atau bisa mengakses dashboard server.
    - Bisa langsung mengisi IP Server Admin saat instalasi.
-   - Otomatis mendaftarkan ke Windows Startup dan terminimalkan ke System Tray.
+   - Otomatis mendaftarkan auto-start semua user (HKLM Run) dan terminimalkan ke System Tray di tiap user yang login.
    - Mengemas file `Uninstall.exe` otomatis ke dalam menu Start.
 
 2. **`dist/Setup_Server_v<versi>.exe` (Khusus Komputer Server Admin / Pemantau)**:
